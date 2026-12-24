@@ -220,10 +220,12 @@ const blocs = {
     const primes = M.ponctuelsDuMois(etat, mois);
     const POURQUOI = { 'précaution': 'précaution, à compléter en premier', 'lancer les 8 ans': 'pour démarrer le délai fiscal de 8 ans', projets: 'réserve générale pour tes projets', 'long terme': 'long terme, la valeur peut baisser' };
     const ligne = (nom, detail, montant) => `<li><div class="entre"><span>${h(nom)}</span><strong class="num">${montant}</strong></div><span class="doux">${h(detail)}</span></li>`;
-    const lignes = [...m.lignes.map(l => ligne(TYPES[l.type].nom, POURQUOI[l.motif], euroCourt(l.montant))),
+    const lignes = [...m.lignes.map(l => ligne(TYPES[l.type].nom, [POURQUOI[l.motif], l.type === 'pea' && M.texteEtf(etat, l.montant, j)].filter(Boolean).join('. '), euroCourt(l.montant))),
       ...projets.map(x => ligne(`${x.projet.emoji} ${x.projet.nom}`, x.aVerser ? M.supportProjet(etat, params, x.projet, j) : 'projet, versement du mois fait', euroCourt(x.aVerser || x.verse) + (x.aVerser ? '' : ' ✓'))),
       ...(m.dejaVerse ? [ligne('Épargne déjà versée', 'notée ce mois-ci', `${euroCourt(m.dejaVerse)} ✓`)] : [])];
     return `<h2>Où placer mon argent en ${h(M.libelleMois(mois))}</h2>${lignes.length ? `<ul class="liste">${lignes.join('')}</ul>` : '<p class="carte">Indique une épargne mensuelle dans les Réglages, ou crée un projet, pour savoir où placer ton argent.</p>'}
+      ${etat.etf && !m.lignes.some(l => l.type === 'pea') ? `<p class="doux" style="margin-top:8px">${h(etat.etf.nom)} : rien à acheter ce mois-ci d'après ton plan.</p>` : ''}
+      <button class="lien" data-act="etf">${etat.etf ? 'Mon ETF et son prix' : 'Choisir mon ETF'}</button>
       <div class="carte" style="margin-top:10px"><h3>À savoir ce mois-ci</h3><ul class="reperes">${[...primes.map(p => `${p.libelle} de ${euroCourt(p.montant)} : comprise dans la répartition ci-dessus.`), ...M.reperesDuMois(j)].map(t => `<li>${h(t)}</li>`).join('')}</ul></div>`;
   } },
   graphique: { nom: 'Graphique des 6 derniers mois', rendu: () => `<h2>Mois par mois</h2><div class="carte">${graphMois(6, 'accueil')}</div>` },
@@ -364,6 +366,21 @@ function feuilleMouvement(id, sens) {
       enregistrer(M.mouvementProjet(etat, id, sens * v.montant, aujourdhui(), nouvelId()), retrait ? 'Retrait noté' : 'Versement noté');
     });
 }
+const ETF = [['Amundi PEA Monde (DCAM)', 'FR001400U5Q4'], ['iShares MSCI World Swap PEA (WPEA)', 'IE0002XZSHO1'], ['Amundi MSCI World Swap (CW8)', 'LU1681043599']];
+function feuilleEtf() {
+  const f = etat.etf, connu = ETF.find(x => x[0] === f?.nom);
+  feuille('Mon ETF', '<p style="margin-bottom:14px">Le même fonds chaque mois : seul le montant change. L\'app calcule le nombre de parts à acheter sur ton PEA.</p>'
+    + choix('fonds', 'Fonds', [...ETF.map(([n, i]) => [n, `${n}, ${i}`]), ['', 'Autre fonds']], f && !connu ? '' : f?.nom ?? ETF[0][0])
+    + champ('autre', 'Nom de l\'autre fonds (seulement si « Autre fonds »)', connu ? '' : f?.nom)
+    + champ('prix', 'Prix d\'une part, lu chez ton courtier', f?.prix, { montant: true, requis: true })
+    + `<p class="doux" style="margin-bottom:14px">${f?.datePrix ? `Prix saisi le ${dateFr(f.datePrix)}. ` : ''}Le prix change tous les jours : mets-le à jour avant d'acheter. La valeur d'un ETF peut baisser fortement, rien n'est garanti. Vérifie le code ISIN et les frais chez ton courtier.</p>`, 'Enregistrer',
+    v => {
+      const nom = v.fonds || v.autre.trim();
+      if (!nom) throw new Error('Écris le nom de ton fonds.');
+      if (!v.prix) throw new Error('Le prix doit être supérieur à zéro.');
+      modifier(e => { e.etf = { nom, prix: v.prix, datePrix: aujourdhui() }; }, 'ETF enregistré');
+    }, f && (() => modifier(e => { e.etf = null; }, 'ETF retiré')));
+}
 function feuillePersonnaliser() {
   feuille('Personnaliser', choix('couleur', 'Couleur de l\'app', COULEURS, etat.apparence.couleur) + `<h3>Accueil</h3><p class="doux" style="margin:4px 0 10px">Coche ce que tu veux voir et change l'ordre avec les flèches.</p>
     <ul class="liste ordre">${ordreBlocs().map(id => `<li data-bloc="${id}"><label class="case"><input type="checkbox" name="b-${id}"${etat.apparence.masques.includes(id) ? '' : ' checked'}><span>${h(blocs[id].nom)}</span></label>
@@ -391,7 +408,7 @@ function feuilleReglages() {
     <h3>Projections</h3><br><div class="duo">${champ('hausse', 'Hausse épargne, %', e.projection.hausse, m)}${champ('inflation', 'Inflation, %', e.projection.inflation, m)}</div>
     <h3>Primes et 13e mois</h3><ul class="liste" style="margin:10px 0">${e.revenus.ponctuels.map(p => `<li><button type="button" class="ligne" data-act="ponctuel" data-id="${h(p.id)}"><span class="entre"><span>${h(p.libelle)}</span><span class="num">${euroCourt(p.montant)}</span></span><span class="doux">${h(M.libelleMois(p.mois))}${p.annuel ? ', puis chaque année' : ''}</span></button></li>`).join('') || '<li class="doux">Aucune prime.</li>'}</ul>
     <button type="button" class="lien" data-act="ponctuel">Ajouter une prime</button><br><br>
-    <h3>Autres</h3><div class="rangee"><button type="button" data-act="personnaliser">Personnaliser l'app</button><button type="button" data-act="salaires">Salaires par mois</button><button type="button" data-act="taux">Taux et plafonds</button><button type="button" data-act="exporter">Exporter une sauvegarde</button><button type="button" data-act="restaurer">Restaurer</button></div>
+    <h3>Autres</h3><div class="rangee"><button type="button" data-act="personnaliser">Personnaliser l'app</button><button type="button" data-act="salaires">Salaires par mois</button><button type="button" data-act="etf">Mon ETF</button><button type="button" data-act="taux">Taux et plafonds</button><button type="button" data-act="exporter">Exporter une sauvegarde</button><button type="button" data-act="restaurer">Restaurer</button></div>
     <p class="doux" style="margin-top:12px">Tes données ne sont que sur cet appareil. Exporte une sauvegarde de temps en temps.</p>`, 'Enregistrer',
     v => {
       if (!v.parts || v.parts < 1) throw new Error('Il faut au moins 1 part.');
@@ -468,7 +485,7 @@ const actions = {
   mois: n => { const m = M.moisPlus(moisVu ?? M.moisDe(aujourdhui()), Number(n)); moisVu = m < M.moisDe(aujourdhui()) ? m : null; afficher(); },
   vue: id => { vueGraph = id; afficher(); },
   salaire: feuilleSalaire, salaires: feuilleSalaires, projet: feuilleProjet, verser: id => feuilleMouvement(id, 1), retirer: id => feuilleMouvement(id, -1),
-  personnaliser: feuillePersonnaliser, monter: id => deplacer(id, -1), descendre: id => deplacer(id, 1),
+  etf: feuilleEtf, personnaliser: feuillePersonnaliser, monter: id => deplacer(id, -1), descendre: id => deplacer(id, 1),
   depense: feuilleDepense, categorie: feuilleCategorie, compte: feuilleCompte, ponctuel: feuillePonctuel,
   reglages: feuilleReglages, taux: feuilleTaux, csv: feuilleCsv, restaurer: feuilleRestaurer, exporter, fermer,
   faire: id => feuilleFaire(recos.find(r => r.id === id)), reporter: id => feuilleReporter(recos.find(r => r.id === id)),

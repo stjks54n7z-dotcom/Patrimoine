@@ -49,7 +49,7 @@ export function etatVide() {
       { id: 'nourriture', nom: 'Nourriture', montant: 0, type: 'variable' },
       { id: 'loisirs', nom: 'Loisirs', montant: 0, type: 'loisirs' },
     ] },
-    comptes: [], depenses: [], mouvements: [], prevus: {}, recos: {}, parametres: {}, projets: [], historique: {},
+    comptes: [], depenses: [], mouvements: [], prevus: {}, recos: {}, parametres: {}, projets: [], historique: {}, etf: null,
     apparence: { couleur: 'vert', ordre: [], masques: [] },
     regles: { precaution: 8000, precautionAtteinte: false, amorceAV: 500, projets: 0 },
     projection: { hausse: 2, inflation: 2, frais: 0.2, annees: 30, reel: false, avecHausse: false },
@@ -292,6 +292,22 @@ export function dateObjectif(etat, params, jour, objectif, { rendement, hausse =
   return mois.find((m, i) => m.total / Math.pow(1 + inflation / 100, i / 12) >= objectif)?.mois ?? null;
 }
 
+// ---------- ETF choisi par l'utilisateur ----------
+/** Parts entières achetables avec un montant, ou null sans prix connu. `ancien` : prix saisi il y a plus de 31 jours. */
+export function achatEtf(etat, montant, jour) {
+  const f = etat.etf;
+  if (!f?.nom || !(f.prix > 0)) return null;
+  const parts = Math.floor(arrondi(montant) / f.prix + 1e-9), cout = arrondi(parts * f.prix);
+  return { nom: f.nom, parts, cout, reste: arrondi(montant - cout), ancien: !f.datePrix || jourPlus(f.datePrix, 31) < jour };
+}
+export function texteEtf(etat, montant, jour) {
+  const a = achatEtf(etat, montant, jour);
+  if (!a) return etat.etf?.nom ? `ETF : ${etat.etf.nom}. Saisis le prix d'une part pour connaître le nombre à acheter.` : '';
+  return (a.parts ? `${a.nom} : achète ${a.parts} part${a.parts > 1 ? 's' : ''}, soit ${euro(a.cout)} hors frais de courtage.${a.reste ? ` Les ${euro(a.reste)} restants attendent sur le PEA.` : ''}`
+    : `${a.nom} : une part coûte ${euro(etat.etf.prix)}, plus que ce versement. Laisse l'argent sur le PEA jusqu'au prochain.`)
+    + (a.ancien ? ' Prix saisi il y a plus d\'un mois : mets-le à jour.' : '');
+}
+
 // ---------- Conseiller ----------
 const nomMois = m => new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1, 1)
   .toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
@@ -379,7 +395,7 @@ const REGLES = [
         } else texte = `Précaution : ${euroCourt(soldeLibre(etat, 'ldds'))} sur ${euroCourt(cible)}. Tant qu'elle n'est pas complète, toute l'épargne va ici.`;
       } else if (l.motif === 'lancer les 8 ans') texte = 'Ta précaution est complète. Ouvrir un contrat à frais bas maintenant fait démarrer le délai fiscal de 8 ans.';
       else if (l.motif === 'projets') texte = `Pour tes projets et vacances, objectif ${euroCourt(etat.regles.projets)}.`;
-      else if (l.type === 'pea') texte = 'Ta précaution est complète : place au long terme, sur un ETF MSCI World éligible au PEA à frais bas. Sa valeur peut baisser fortement, rien n\'est garanti.';
+      else if (l.type === 'pea') texte = `Ta précaution est complète : place au long terme, sur ${etat.etf?.nom ? 'l\'ETF que tu as choisi' : 'un ETF MSCI World éligible au PEA à frais bas'}. Sa valeur peut baisser fortement, rien n'est garanti. ${texteEtf(etat, l.montant, jour)}`.trim();
       else texte = 'Le plafond de versements du PEA est atteint : l\'assurance-vie prend le relais. Le capital en unités de compte n\'est pas garanti.';
       return { id: `versement-${mois}-${l.type}-${l.motif}`, priorite: 2, titre: `Vire ${euroCourt(l.montant)} sur ${l.type === 'av' ? 'une assurance-vie' : `le ${nom}`}`,
         texte: texte + (i === 0 ? dontPrimes : ''), montant: l.montant, action: { type: 'versement', vers: l.type } };

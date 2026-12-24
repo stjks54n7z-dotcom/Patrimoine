@@ -6,7 +6,7 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 
 ## Ce qui a été fait
 - Au départ, une app iOS native était prévue. Choix final : une page web, car tout doit rester gratuit, sans compte Apple payant.
-- Moteur de calcul et de conseil, avec 67 tests réussis.
+- Moteur de calcul et de conseil, avec 71 tests réussis.
 - Six écrans : Accueil, Budget, Projets, Comptes, Plan, Graphiques (Suivi et Projections). Plus les Réglages.
 - Salaire et épargne saisis mois par mois ; un mois vide utilise le montant habituel.
 - Projets : cagnottes séparées, liées à un livret (déjà comprises dans son solde) ou « à part » (ajoutées au patrimoine). Leur argent ne compte ni dans la précaution, ni dans les projections.
@@ -31,7 +31,8 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 7. Loisirs non dépensés : proposés à l'épargne en fin de mois.
 8. Projets : versement calculé d'après l'objectif et la date, retiré du reste à vivre, à côté du plan d'épargne. Support selon le délai, jamais la bourse pour un projet proche.
 9. Salaire différent de l'habitude : proposer d'adapter l'épargne du mois seulement.
-10. Aucun rendement présenté comme garanti. Garder la mention « recommandations indicatives ».
+10. ETF : un seul fonds, choisi par l'utilisateur, le même chaque mois. Pas de fonds ni d'action « du mois ». Prix de la part saisi à la main, nombre de parts entières calculé.
+11. Aucun rendement présenté comme garanti. Garder la mention « recommandations indicatives ».
 
 ## À respecter
 - Gratuit, sans serveur. JavaScript simple, sans bibliothèque ni compilation.

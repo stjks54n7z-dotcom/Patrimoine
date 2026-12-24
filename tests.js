@@ -221,6 +221,17 @@ test('versement trop faible signalé, objectif atteint aussi', () => {
 test('compte lié supprimé : l\'argent du projet est à part', () => egal(M.patrimoine(camille(voyage({ compte: 'inconnu', solde: 50 }))), 150));
 test('compte trop bas pour ses projets : signalé', () => vrai(trouve(camille(voyage({ compte: 'l', solde: 50 })), 'reserve-')));
 
+// ETF
+const etf = (prix, datePrix = JOUR) => e => { e.etf = { nom: 'Monde', prix, datePrix }; };
+test('ETF : parts entières et reste', () => egal(M.achatEtf(camille(etf(6.15)), 700, JOUR), { nom: 'Monde', parts: 113, cout: 694.95, reste: 5.05, ancien: false }));
+test('ETF : compte juste malgré les décimales', () => egal([M.achatEtf(camille(etf(0.1)), 0.3, JOUR).parts, M.achatEtf(camille(etf(700)), 100, JOUR).parts], [3, 0]));
+test('ETF : prix de plus d\'un mois signalé', () => egal(['2027-02-07', '2027-02-06'].map(d => M.achatEtf(camille(etf(6, d)), 100, JOUR).ancien), [false, true]));
+test('ETF : affiché dans le conseil PEA, jamais pendant la précaution', () => {
+  const e = camille(e => { etf(7)(e); pleine(e); avecAv(e); }), r = trouve(e, 'versement-');
+  vrai(/achète 100 parts/.test(r.texte) && /rien n'est garanti/.test(r.texte), r.texte);
+  vrai(!/Monde/.test(trouve(camille(etf(7)), 'versement-').texte));
+});
+
 // Suivi et anciennes données
 test('suivi mensuel : revenus, dépenses, versements', () => {
   const e = camille(e => { e.revenus.salaires['2027-02'] = 2600; e.depenses.push({ date: '2027-02-05', montant: 40, categorie: 'loisirs' }); e.mouvements.push({ date: '2027-02-05', montant: 700, nature: 'versement' }); });
