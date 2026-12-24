@@ -2,13 +2,13 @@
   color-scheme: light dark;
   --fond: #f4f5f2; --carte: #ffffff; --encre: #191919; --encre2: #5f6561; --trait: #e3e6e1; --creux: #eceeea;
   --accent: #14613f; --sur-accent: #ffffff; --alerte: #b3261e;
-  --s0: #257de0; --s1: #f47230; --s2: #00b894; --s3: #f2a600; --grille: #e7e7e7; --axe: #c2c2c2;
+  --s0: #257de0; --s1: #f47230; --s2: #00b894; --s3: #f2a600; --s4: #4a3aa7; --s5: #e87ba4; --grille: #e7e7e7; --axe: #c2c2c2;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --fond: #101311; --carte: #191919; --encre: #efefef; --encre2: #a2a8a4; --trait: #2c302d; --creux: #282c29;
     --accent: #6fcf9c; --sur-accent: #0b2016; --alerte: #ff8a80;
-    --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05; --grille: #303030; --axe: #474747;
+    --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05; --s4: #9085e9; --s5: #d55181; --grille: #303030; --axe: #474747;
   }
 }
 html[data-accent=bleu] { --accent: #1d4f91; } html[data-accent=violet] { --accent: #5b3a9e; } html[data-accent=terre] { --accent: #8a3f12; } html[data-accent=rose] { --accent: #9c2459; }
@@ -53,7 +53,7 @@ svg.ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-wi
 .mois { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .mois button { font-size: 1.5rem; line-height: 1; }
 .segments { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--creux); border-radius: 12px; }
-.segments button { flex: 1; background: none; border-radius: 9px; }
+.segments button { flex: 1 1 auto; padding: 10px 8px; white-space: nowrap; background: none; border-radius: 9px; }
 .segments button[aria-pressed=true] { background: var(--carte); color: var(--accent); }
 .parts { display: flex; gap: 2px; height: 8px; margin: 12px 0 8px; }
 .parts i { border-radius: 4px; min-width: 4px; }
@@ -100,6 +100,22 @@ label.case input { width: 24px; height: 24px; min-height: 0; margin: 0; accent-c
 .graphe { position: relative; touch-action: pan-y; }
 .graphe svg { display: block; width: 100%; height: auto; overflow: visible; }
 .graphe text { fill: var(--encre2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.flux text { fill: var(--encre); paint-order: stroke; stroke: var(--carte); stroke-width: 2.5px; stroke-opacity: .7; stroke-linejoin: round; pointer-events: none; }
+.flux .fort { font-weight: 700; }
+#grand { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border-radius: 0; background: var(--carte); overflow: hidden; }
+.scene { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--carte);
+  padding: max(6px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+/* Téléphone tenu droit : la scène pivote d'un quart de tour, les marges de l'encoche aussi. */
+@media (orientation: portrait) { .scene { width: 100vh; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); padding: 6px max(14px, env(safe-area-inset-bottom)) 6px max(14px, env(safe-area-inset-top)); } }
+.scene header { display: flex; align-items: center; gap: 8px; flex: none; }
+.scene header span { flex: 1; }
+.scene header button { font-size: 1.25rem; line-height: 1; }
+#toile { position: relative; flex: 1; min-height: 0; margin-top: 4px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+#toile svg { display: block; }
+#toile text { font-size: 13px; font-variant-numeric: tabular-nums; }
+#toile .bulle { max-width: 240px; min-width: 0; }
+.ouvrir { cursor: zoom-in; margin-bottom: 10px; }
+.resume { margin-bottom: 16px; }
 .bulle { position: absolute; top: 0; pointer-events: none; background: var(--carte); border: 1px solid var(--trait); box-shadow: 0 4px 14px rgb(0 0 0 / .14); border-radius: 10px; padding: 8px 10px; font-size: .8rem; display: none; min-width: 150px; }
 .legende { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 10px; font-size: .85rem; color: var(--encre2); }
 .cle { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }

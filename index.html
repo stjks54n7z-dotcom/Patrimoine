@@ -18,6 +18,10 @@
 <main id="ecran" tabindex="-1"></main>
 <nav id="onglets" aria-label="Navigation principale"></nav>
 <dialog id="feuille" aria-labelledby="feuille-titre"></dialog>
+<dialog id="grand" aria-labelledby="grand-titre"><div class="scene">
+<header><button class="rond" data-act="grandMois" data-id="-1" aria-label="Mois précédent">‹</button><strong id="grand-titre"></strong><button class="rond" data-act="grandMois" data-id="1" aria-label="Mois suivant">›</button><span></span>
+<button class="rond" data-act="zoom" data-id="0.67" aria-label="Réduire">−</button><button class="rond" data-act="zoom" data-id="1.5" aria-label="Agrandir">+</button><button class="rond" data-act="fermerGrand" aria-label="Fermer">✕</button></header>
+<div id="toile"></div></div></dialog>
 <div id="avis" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>

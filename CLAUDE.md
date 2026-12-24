@@ -6,12 +6,13 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 
 ## Ce qui a été fait
 - Au départ, une app iOS native était prévue. Choix final : une page web, car tout doit rester gratuit, sans compte Apple payant.
-- Moteur de calcul et de conseil, avec 80 tests réussis.
-- Six écrans : Accueil, Budget, Projets, Comptes, Plan, Graphiques (Suivi et Projections). Plus les Réglages.
+- Moteur de calcul et de conseil, avec 86 tests réussis.
+- Six écrans : Accueil, Budget, Projets, Comptes, Plan, Graphiques (Mon mois, Suivi et Projections). Plus les Réglages.
 - Salaire et épargne saisis mois par mois ; un mois vide utilise le montant habituel.
 - Option « payé en fin de mois » : à partir du jour de paie, salaire, versements et projets comptent pour le mois suivant (`moisEpargne`, champ `mois` des mouvements). Les dépenses restent dans leur mois.
 - Projets : cagnottes séparées, liées à un livret (déjà comprises dans son solde) ou « à part » (ajoutées au patrimoine). Leur argent ne compte ni dans la précaution, ni dans les projections.
 - Accueil personnalisable (blocs, ordre, couleur) et bloc « Où placer mon argent » du mois.
+- « Mon mois » : graphique des flux (revenus, groupes, détail) pour chaque mois, prévu ou réel. Le toucher l'ouvre en plein écran, à l'horizontale (scène tournée en CSS, car une page web ne peut pas faire pivoter l'iPhone), avec zoom et déplacement. Le champ `groupe` d'une enveloppe est facultatif.
 - Import de relevés CSV, export et restauration d'une sauvegarde, ouverture hors connexion.
 
 ## Fichiers

@@ -1,6 +1,6 @@
 // Écrans. Tous les calculs viennent de moteur.js ; les données restent dans ce navigateur.
 import * as M from './moteur.js';
-import { courbes, colonnes, legende } from './graphiques.js';
+import { courbes, colonnes, flux, legende, dessinerGrand, gestesFlux, zoomFlux } from './graphiques.js';
 const { euro, euroRond, euroCourt, TYPES } = M;
 
 const params = await (await fetch('parametres.json')).json();
@@ -22,7 +22,8 @@ function normaliser(d) {
   return M.majPrecaution(e);
 }
 let etat = null, onglet = 'accueil', avant = null;
-let moisVu = null, vueGraph = 'suivi', dureeSuivi = 6; // moisVu : mois passé affiché dans Budget, null pour le mois en cours
+let moisFlux = null, fluxReel = false; // mois et mode du graphique des flux
+let moisVu = null, vueGraph = 'flux', dureeSuivi = 6; // moisVu : mois passé affiché dans Budget, null pour le mois en cours
 let illisible = false;
 try { const t = localStorage.getItem(CLE); if (t) etat = normaliser(JSON.parse(t)); } catch { illisible = true; }
 
@@ -167,10 +168,49 @@ const ecrans = {
       <p class="pied">Aucun rendement n'est garanti. Le scénario à 0 % n'est pas le pire cas : la bourse a déjà perdu environ la moitié de sa valeur sur certaines périodes. Le rendement s'applique au PEA et aux autres placements, après ${String(p.frais).replace('.', ',')} % de frais ; les livrets gardent leur taux actuel et la part stable est calculée au taux du Livret A. Impôts à la sortie non déduits. L'argent de tes projets, destiné à être dépensé, n'est pas compté.</p>`;
   },
   graphiques() {
-    const onglets = [['suivi', 'Suivi'], ['projections', 'Projections']];
-    return `${tete('Graphiques')}<div class="segments">${onglets.map(([id, n]) => `<button data-act="vue" data-id="${id}" aria-pressed="${id === vueGraph}">${n}</button>`).join('')}</div>${vueGraph === 'suivi' ? suivi() : ecrans.projections()}`;
+    const onglets = [['flux', 'Mon mois'], ['suivi', 'Suivi'], ['projections', 'Projections']];
+    return `${tete('Graphiques')}<div class="segments">${onglets.map(([id, n]) => `<button data-act="vue" data-id="${id}" aria-pressed="${id === vueGraph}">${n}</button>`).join('')}</div>${{ flux: ecranFlux, suivi, projections: ecrans.projections }[vueGraph]()}`;
   },
 };
+
+// ---------- Flux du mois ----------
+const COULEURS_GROUPES = [1, 4, 3, 5];
+function donneesFlux(mois, reel) {
+  const f = M.fluxDuMois(etat, params, aujourdhui(), mois, reel), base = f.total + f.manque;
+  if (!f.groupes.length || !base) return null;
+  // La couleur suit le groupe, dans l'ordre des enveloppes, et ne change pas d'un mois à l'autre.
+  const noms = [...new Set(etat.budget.categories.map(M.groupeDe))];
+  const couleur = g => g.cle === 'epargne' ? 'var(--s2)' : g.cle === 'projets' ? 'var(--s0)' : `var(--s${COULEURS_GROUPES[noms.indexOf(g.nom) % 4]})`;
+  const groupes = f.groupes.map(g => ({ ...g, couleur: couleur(g) }));
+  if (f.disponible) groupes.push({ nom: 'Disponible', montant: f.disponible, couleur: 'var(--encre2)', items: [] });
+  const sources = f.manque ? [...f.sources, { nom: 'Manque', montant: f.manque }] : f.sources;
+  return { f, sources, groupes, format: euroRond, aria: `Répartition des revenus de ${M.libelleMois(mois)}. Les montants sont dans le tableau de la page Graphiques.` };
+}
+function carteFlux(mois, reel) {
+  const d = donneesFlux(mois, reel);
+  if (!d) return '<p>Ajoute ton salaire et tes enveloppes pour voir où va ton argent.</p>';
+  const { f, groupes } = d;
+  const pct = n => f.total ? `${Math.round(n / f.total * 100)} %` : '0 %';
+  return `<p class="resume">${reel ? 'Tu as mis' : 'Tu mets'} de côté <strong>${pct(f.cote)}</strong> de tes revenus${f.disponible ? ` (jusqu'à <strong>${pct(f.cote + f.disponible)}</strong> possible)` : ''}. Sur <strong>${euroCourt(f.total)}</strong> : <strong>${euroCourt(f.depenses)}</strong> de dépenses, <strong>${euroCourt(f.cote)}</strong> d'épargne et de projets, ${f.manque ? `il manque <strong class="alerte">${euroCourt(f.manque)}</strong>` : `il reste <strong>${euroCourt(f.disponible)}</strong>`}.</p>
+    <div class="ouvrir" data-act="grandFlux" data-id="${mois}|${reel ? 1 : ''}">${flux(d)}</div>
+    <button data-act="grandFlux" data-id="${mois}|${reel ? 1 : ''}">Voir en grand</button>
+    <details><summary>Voir le tableau</summary><div class="table"><table><tbody>${groupes.map(g => `<tr><th>${h(g.nom)}</th><td><strong>${euro(g.montant)}</strong></td></tr>${g.items.map(i => `<tr class="doux"><td style="text-align:left;padding-left:18px">${h(i.nom)}</td><td>${euro(i.montant)}</td></tr>`).join('')}`).join('')}</tbody></table></div></details>`;
+}
+let grand = null; // mois et mode affichés en plein écran
+function afficherGrand() {
+  const courant = M.moisDe(aujourdhui()), reel = grand.mois < courant || (grand.mois === courant && grand.reel);
+  $('#grand-titre').textContent = `${majuscule(M.libelleMois(grand.mois))}, ${reel ? 'réel' : 'prévu'}`;
+  $('#grand [data-act=grandMois][data-id="1"]').disabled = grand.mois >= M.moisPlus(courant, 12);
+  dessinerGrand(donneesFlux(grand.mois, reel));
+}
+function ecranFlux() {
+  const courant = M.moisDe(aujourdhui()), mois = moisFlux ?? courant, passe = mois < courant, futur = mois > courant;
+  const reel = passe || (!futur && fluxReel);
+  return `<div class="mois"><button class="rond" data-act="moisFlux" data-id="-1" aria-label="Mois précédent">‹</button><strong>${h(majuscule(M.libelleMois(mois)))}</strong><button class="rond" data-act="moisFlux" data-id="1" aria-label="Mois suivant"${mois >= M.moisPlus(courant, 12) ? ' disabled' : ''}>›</button></div>
+    ${passe || futur ? '' : `<div class="segments">${[['', 'Prévu'], ['1', 'Réel']].map(([v, n]) => `<button data-act="fluxReel" data-id="${v}" aria-pressed="${!!v === reel}">${n}</button>`).join('')}</div>`}
+    <div class="carte">${carteFlux(mois, reel)}</div>
+    <p class="pied">${reel ? 'Réel : ce que tu as noté dans l\'app. Les charges fixes comptent selon ton budget actuel, même non saisies.' : 'Prévu : tes enveloppes, ton plan d\'épargne et tes projets.'} Touche le graphique pour l\'ouvrir en grand. Pour séparer loyer, électricité ou téléphone, crée une enveloppe pour chacun dans Budget.</p>`;
+}
 
 // ---------- Suivi ----------
 const moisCourt = m => new Date(`${m}-15T12:00`).toLocaleDateString('fr-FR', { month: 'short' });
@@ -214,6 +254,7 @@ const blocs = {
     return `<h2>Vue d'ensemble</h2><div class="carte"><div class="entre"><h3>Patrimoine financier</h3><strong class="num">${euro(M.patrimoine(etat))}</strong></div>
       ${g.length ? `<div class="parts" aria-hidden="true">${g.map(x => `<i style="flex:${x.montant};background:var(--s${x.i})"></i>`).join('')}</div>${g.map(x => `<div class="entre doux"><span><i class="cle" style="background:var(--s${x.i})"></i>${x.nom}</span><span class="num">${euroCourt(x.montant)}</span></div>`).join('')}` : ''}</div>`;
   } },
+  flux: { nom: 'Où va mon argent', rendu: () => `<h2>Où va mon argent</h2><div class="carte">${carteFlux(M.moisDe(aujourdhui()), false)}</div>` },
   projets: { nom: 'Mes projets', rendu: () => `<h2>Mes projets</h2>${etat.projets.length ? `<ul class="liste">${etat.projets.map(p => `<li><button class="ligne" data-act="onglet" data-id="projets"><span class="entre"><span>${h(p.emoji)} ${h(p.nom)}</span><span class="num">${euroCourt(p.solde)}${p.cible != null ? ` sur ${euroCourt(p.cible)}` : ''}</span></span>${p.cible > 0 ? jauge(p.solde, p.cible, false, p.couleur) : ''}</button></li>`).join('')}</ul>` : '<div class="carte"><p>Voyage, voiture, cadeaux… crée une cagnotte par projet.</p><div class="rangee"><button data-act="projet">Créer un projet</button></div></div>'}` },
   placement: { nom: 'Où placer mon argent ce mois-ci', rendu() {
     const j = aujourdhui(), mois = M.moisEpargne(etat, j), m = M.simuler(etat, params, { jour: j, mois: 1 })[0];
@@ -300,8 +341,9 @@ function feuilleCategorie(id) {
   const utilisee = etat.depenses.some(d => d.categorie === id);
   const seulLoisir = c?.type === 'loisirs' && etat.budget.categories.filter(x => x.type === 'loisirs').length === 1;
   feuille(c ? 'Modifier l\'enveloppe' : 'Nouvelle enveloppe', champ('nom', 'Nom', c?.nom, { requis: true }) + champ('montant', 'Montant par mois', c?.montant, { montant: true, requis: true })
-    + choix('type', 'Type', [['fixe', 'Charge fixe'], ['variable', 'Dépense courante'], ['loisirs', 'Loisirs (surplus versé à l\'épargne)']], c?.type ?? 'variable'), 'Enregistrer',
-    v => modifier(e => { if (c) Object.assign(e.budget.categories.find(x => x.id === id), v); else e.budget.categories.push({ id: nouvelId(), ...v }); }, 'Enveloppe enregistrée'),
+    + choix('type', 'Type', [['fixe', 'Charge fixe'], ['variable', 'Dépense courante'], ['loisirs', 'Loisirs (surplus versé à l\'épargne)']], c?.type ?? 'variable')
+    + champ('groupe', 'Groupe dans le graphique (facultatif)', c?.groupe, { indice: 'Logement, Transport…' }), 'Enregistrer',
+    v => modifier(e => { v.groupe = v.groupe.trim(); if (c) Object.assign(e.budget.categories.find(x => x.id === id), v); else e.budget.categories.push({ id: nouvelId(), ...v }); }, 'Enveloppe enregistrée'),
     c && !utilisee && !seulLoisir && (() => modifier(e => { e.budget.categories = e.budget.categories.filter(x => x.id !== id); }, 'Enveloppe supprimée')));
 }
 function feuilleCompte(id) {
@@ -478,8 +520,13 @@ function feuilleTri({ depenses, ignorees }) {
 
 // ---------- Actions ----------
 const actions = {
-  onglet: id => { onglet = id; moisVu = null; afficher(); scrollTo(0, 0); $('#ecran').focus({ preventScroll: true }); },
+  onglet: id => { onglet = id; moisVu = null; moisFlux = null; afficher(); scrollTo(0, 0); $('#ecran').focus({ preventScroll: true }); },
   mois: n => { const m = M.moisPlus(moisVu ?? M.moisDe(aujourdhui()), Number(n)); moisVu = m < M.moisDe(aujourdhui()) ? m : null; afficher(); },
+  moisFlux: n => { const c = M.moisDe(aujourdhui()), m = M.moisPlus(moisFlux ?? c, Number(n)); moisFlux = m === c ? null : m; afficher(); },
+  grandFlux: id => { const [mois, reel] = id.split('|'); grand = { mois, reel: !!reel }; $('#grand').showModal(); afficherGrand(); },
+  grandMois: n => { grand.mois = M.moisPlus(grand.mois, Number(n)); afficherGrand(); },
+  zoom: f => zoomFlux(Number(f)), fermerGrand: () => $('#grand').close(),
+  fluxReel: v => { fluxReel = !!v; afficher(); },
   vue: id => { vueGraph = id; afficher(); },
   salaire: feuilleSalaire, salaires: feuilleSalaires, projet: feuilleProjet, verser: id => feuilleMouvement(id, 1), retirer: id => feuilleMouvement(id, -1),
   risque: feuilleRisque, personnaliser: feuillePersonnaliser, monter: id => deplacer(id, -1), descendre: id => deplacer(id, 1),
@@ -504,6 +551,7 @@ document.addEventListener('change', ev => {
 let jourAffiche = aujourdhui();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && aujourdhui() !== jourAffiche && !$('#feuille').open) { jourAffiche = aujourdhui(); if (etat) enregistrer(etat); } });
 
+gestesFlux();
 if (etat) enregistrer(etat); else afficher();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

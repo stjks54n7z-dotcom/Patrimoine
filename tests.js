@@ -276,6 +276,31 @@ test('la part stable ne suit pas le rendement de la bourse', () => {
   vrai(fin(0, 7) < fin(60, 7) && fin(60, 7) < fin(100, 7)); vrai(fin(0, 0) > fin(100, 0));
 });
 
+// Flux du mois
+const fl = (e, mois = '2027-03', reel = false, j = JOUR) => { const f = M.fluxDuMois(e, P, j, mois, reel); return { ...f, g: Object.fromEntries(f.groupes.map(g => [g.nom, g.montant])) }; };
+const equilibre = f => egal(M.arrondi(f.total + f.manque), M.arrondi(f.cote + f.depenses + f.disponible));
+test('flux prévu : budget, plan et projets', () => {
+  const f = fl(camille(voyage())); equilibre(f);
+  egal([f.total, f.g, f.disponible, f.manque], [2500, { 'Épargne': 700, 'Projets': 300, 'Charges fixes': 1050, 'Vie quotidienne': 250, 'Loisirs': 400 }, 0, 200]);
+});
+test('flux prévu : un versement fait ne change pas le total', () => {
+  const e = camille(voyage()), s = M.appliquer(M.appliquer(e, trouve(e, 'versement-'), JOUR, 700, 'a'), trouve(e, 'projet-2027'), JOUR, 100, 'b'); egal(fl(s).g, fl(e).g);
+});
+test('flux réel : seulement ce qui est noté, charges fixes comprises', () => {
+  const e = camille(e => { e.depenses.push({ date: '2027-03-05', montant: 60, categorie: 'nourriture' }); e.mouvements.push({ date: '2027-03-05', montant: 500, compte: 'ldds', nature: 'versement' }); }), f = fl(e, '2027-03', true);
+  equilibre(f); egal([f.g, f.disponible], [{ 'Épargne': 500, 'Charges fixes': 1050, 'Vie quotidienne': 60 }, 890]);
+});
+test('flux : groupe personnalisé', () => egal(fl(camille(e => { e.budget.categories[0].groupe = 'Logement'; })).g.Logement, 1000));
+test('flux : équilibré chaque mois, primes et paie de fin de mois comprises', () => {
+  const e = finMois(e => { voyage()(e); pleine(e); e.regles.partRisque = 60; e.revenus.ponctuels.push({ libelle: '13e', mois: '2027-03', montant: 1000, annuel: true }); });
+  for (const j of [JOUR, PAIE]) for (let i = -2; i <= 13; i++) for (const r of [true, false]) equilibre(fl(e, M.moisPlus('2027-03', i), r, j));
+  egal([fl(e, '2027-03').total, fl(e, '2027-03', false, PAIE).total, fl(e, '2027-04', false, PAIE).total], [3500, 2500, 3500]);
+});
+test('flux : le balayage est de l\'épargne, pas une dépense', () => {
+  const e = camille(e => e.depenses.push({ date: '2027-03-05', montant: 100, categorie: 'loisirs' })), f = fl(M.appliquer(e, trouve(e, 'balayage-', '2027-03-30'), '2027-03-30', 300, 'x'), '2027-03', true, '2027-03-30');
+  egal([f.g.Loisirs, f.g['Épargne']], [100, 300]);
+});
+
 // Suivi et anciennes données
 test('suivi mensuel : revenus, dépenses, versements', () => {
   const e = camille(e => { e.revenus.salaires['2027-02'] = 2600; e.depenses.push({ date: '2027-02-05', montant: 40, categorie: 'loisirs' }); e.mouvements.push({ date: '2027-02-05', montant: 700, nature: 'versement' }); });

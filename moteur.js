@@ -511,6 +511,7 @@ export function conseiller(etat, params, jour) {
     .sort((a, b) => a.priorite - b.priorite);
 }
 
+const BALAYAGE = 'Balayage vers l\'épargne';
 /** Applique une recommandation et renvoie un nouvel état. */
 export function appliquer(etat, reco, jour, montant, id = `m${Date.now()}`) {
   const e = structuredClone(etat);
@@ -537,7 +538,7 @@ export function appliquer(etat, reco, jour, montant, id = `m${Date.now()}`) {
   // Le balayage consomme l'enveloppe loisirs, pour ne pas être proposé deux fois.
   if (type === 'balayage') {
     const loisirs = e.budget.categories.find(c => c.type === 'loisirs');
-    e.depenses.push({ id: `d${id}`, date: jour, montant, categorie: loisirs.id, libelle: 'Balayage vers l\'épargne' });
+    e.depenses.push({ id: `d${id}`, date: jour, montant, categorie: loisirs.id, libelle: BALAYAGE });
   }
   e.mouvements.push({ id, date: jour, compte: vers, montant, nature: type, ...(type === 'versement' && { motif: reco.action.motif, ...etiquette(etat, jour) }) });
   return majPrecaution(e);
@@ -579,6 +580,46 @@ export function reperesDuMois(jour) {
   const m = parMois[jour.slice(5, 7)];
   return m ? [...l, m] : l;
 }
+const GROUPES_TYPE = { fixe: 'Charges fixes', variable: 'Vie quotidienne', loisirs: 'Loisirs' };
+export const groupeDe = c => c.groupe || GROUPES_TYPE[c.type];
+/**
+ * D'où vient l'argent d'un mois et où il va. `reel` : dépenses et versements notés ; sinon, le budget et le plan.
+ * Dans les deux cas : sources + manque = groupes + disponible.
+ */
+export function fluxDuMois(etat, params, jour, mois, reel = false) {
+  const actif = moisEpargne(etat, jour), i = ecartMois(actif, mois), positifs = l => l.filter(x => x.montant > 0);
+  const primes = (i === 0 ? primesDuMois : ponctuelsDuMois)(etat, mois).map(p => ({ nom: p.libelle, montant: p.montant }));
+  // Une prime reportée au mois suivant ne compte pas deux fois.
+  let report = i === -1 ? primeReportee(etat, actif) : 0;
+  for (const p of primes) { const m = Math.min(p.montant, report); p.montant = arrondi(p.montant - m); report = arrondi(report - m); }
+  const loyer = etat.revenus.loyerNet || 0;
+  const sources = positifs([{ nom: 'Salaire', montant: arrondi(revenuCourant(etat, mois) - loyer) }, { nom: 'Loyer reçu', montant: loyer }, ...primes]);
+
+  const groupes = new Map();
+  const ajouter = (cle, nom, item, montant) => {
+    if (!(montant > 0)) return;
+    if (!groupes.has(cle)) groupes.set(cle, { cle, nom, items: new Map() });
+    const g = groupes.get(cle).items; g.set(item, arrondi((g.get(item) || 0) + montant));
+  };
+  const nomCompte = type => TYPES[type]?.nom ?? 'Autre';
+  for (const m of etat.mouvements) if (['versement', 'balayage'].includes(m.nature) && moisMvt(m) === mois) ajouter('epargne', 'Épargne', nomCompte(m.compte), m.montant);
+  if (!reel && i >= 0) for (const l of simuler(etat, params, { jour, mois: i + 1 })[i].lignes) ajouter('epargne', 'Épargne', nomCompte(l.type), l.montant);
+  if (!reel && i < 0) ajouter('epargne', 'Épargne', 'Pas encore versée', arrondi(epargneDuMois(etat, mois) + somme(primes, p => p.montant) - versementsDuMois(etat, mois)));
+  for (const p of projetsDe(etat)) ajouter('projets', 'Projets', p.nom, verseProjet(etat, p.id, mois));
+  if (!reel) {
+    const prevus = i > 0 ? calendrierProjets(etat, jour, i + 1)[i].lignes : projetsDuMois(etat, mois).map(x => ({ nom: x.projet.nom, montant: x.aVerser }));
+    for (const l of prevus) ajouter('projets', 'Projets', l.nom, l.montant);
+  }
+  const dep = etat.depenses.filter(d => moisDe(d.date) === mois && d.libelle !== BALAYAGE);
+  for (const c of etat.budget.categories) {
+    const depense = somme(dep.filter(d => d.categorie === c.id), d => d.montant), nom = groupeDe(c);
+    ajouter(`g:${nom}`, nom, c.nom, !reel ? c.montant : c.type === 'fixe' ? Math.max(c.montant, depense) : depense);
+  }
+  const l = [...groupes.values()].map(g => { const items = [...g.items].map(([nom, montant]) => ({ nom, montant })); return { cle: g.cle, nom: g.nom, items, montant: somme(items, x => x.montant) }; });
+  const total = somme(sources, x => x.montant), sorties = somme(l, g => g.montant);
+  const cote = somme(l.filter(g => ['epargne', 'projets'].includes(g.cle)), g => g.montant);
+  return { sources, groupes: l, total, cote, depenses: arrondi(sorties - cote), disponible: arrondi(Math.max(0, total - sorties)), manque: arrondi(Math.max(0, sorties - total)) };
+}
 /** Photo du mois, enregistrée à chaque changement pour tracer l'évolution. */
 export const photo = (etat, mois) => ({ revenu: revenuCourant(etat, mois), total: patrimoine(etat), projets: totalProjets(etat) });
 /** Revenus, dépenses saisies et versements des `nb` derniers mois. */
@@ -588,7 +629,7 @@ export function suivi(etat, jour, nb) {
     const mois = moisPlus(fin, i - nb + 1);
     return { mois,
       revenu: etat.revenus.salaires?.[mois] != null || mois === fin ? revenuCourant(etat, mois) : etat.historique?.[mois]?.revenu ?? 0,
-      depenses: somme(etat.depenses.filter(d => moisDe(d.date) === mois && d.libelle !== 'Balayage vers l\'épargne'), d => d.montant),
+      depenses: somme(etat.depenses.filter(d => moisDe(d.date) === mois && d.libelle !== BALAYAGE), d => d.montant),
       epargne: somme(etat.mouvements.filter(m => ['versement', 'balayage', 'projet'].includes(m.nature) && moisMvt(m) === mois), m => m.montant) };
   });
 }
