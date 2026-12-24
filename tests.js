@@ -12,6 +12,7 @@ function camille(modif = () => {}) {
   e.profil = { parts: 2, rfr: 60000, revenuImposable: 50000 };
   e.revenus.netMensuel = 2500;
   e.budget.epargneVisee = 700;
+  e.regles.partRisque = 100;
   for (const c of e.budget.categories) c.montant = { fixes: 1000, abonnements: 50, nourriture: 250, loisirs: 400 }[c.id];
   e.comptes = [
     { id: 'l', type: 'ldds', nom: 'LDDS', solde: 0, versements: 0 },
@@ -250,15 +251,29 @@ test('rappel de paie : pour le mois suivant, retiré une fois noté', () => {
   egal(M.budgetDuMois(e, PAIE).revenu, 2500);
 });
 
-// ETF
-const etf = (prix, datePrix = JOUR) => e => { e.etf = { nom: 'Monde', prix, datePrix }; };
-test('ETF : parts entières et reste', () => egal(M.achatEtf(camille(etf(6.15)), 700, JOUR), { nom: 'Monde', parts: 113, cout: 694.95, reste: 5.05, ancien: false }));
-test('ETF : compte juste malgré les décimales', () => egal([M.achatEtf(camille(etf(0.1)), 0.3, JOUR).parts, M.achatEtf(camille(etf(700)), 100, JOUR).parts], [3, 0]));
-test('ETF : prix de plus d\'un mois signalé', () => egal(['2027-02-07', '2027-02-06'].map(d => M.achatEtf(camille(etf(6, d)), 100, JOUR).ancien), [false, true]));
-test('ETF : affiché dans le conseil PEA, jamais pendant la précaution', () => {
-  const e = camille(e => { etf(7)(e); pleine(e); avecAv(e); }), r = trouve(e, 'versement-');
-  vrai(/achète 100 parts/.test(r.texte) && /rien n'est garanti/.test(r.texte), r.texte);
-  vrai(!/Monde/.test(trouve(camille(etf(7)), 'versement-').texte));
+// Niveau de risque
+const mixte = (part = 60, f = () => {}) => camille(e => { pleine(e); avecAv(e); e.regles.partRisque = part; f(e); });
+const rep = (e, j = JOUR) => M.repartitionRisque(e, P, j).map(x => [x.montant, x.pct]);
+test('part risquée et part stable', () => egal(M.simuler(mixte(), P, { jour: JOUR, mois: 1 })[0].lignes.map(l => [l.type, l.motif, l.montant]), [['pea', 'long terme', 420], ['av', 'part stable', 280]]));
+test('aucun risque : rien sur le PEA', () => egal(rep(mixte(0)), [[0, 0], [700, 100], [0, 0]]));
+test('la proportion tient quand un seul virement est fait, dans les deux sens', () => {
+  const e = mixte(), l = M.conseiller(e, P, JOUR).filter(r => r.id.startsWith('versement-'));
+  for (const [fait, reste] of [[0, 280], [1, 420]]) {
+    const s = M.appliquer(e, l[fait], JOUR, l[fait].montant, 'x');
+    egal(M.conseiller(s, P, JOUR).filter(r => r.id.startsWith('versement-')).map(r => r.montant), [reste]); egal(rep(s), [[0, 0], [280, 40], [420, 60]]);
+  }
+});
+test('ouverture de l\'assurance-vie : n\'entame pas la proportion du reste', () => {
+  const e = mixte(60, e => { e.comptes = e.comptes.filter(c => c.type !== 'av'); }), s = M.appliquer(e, trouve(e, 'versement-'), JOUR, 500, 'x');
+  egal([rep(e), rep(s)], [[[0, 0], [580, 83], [120, 17]], [[0, 0], [580, 83], [120, 17]]]);
+});
+test('précaution incomplète : tout sans risque', () => egal(rep(camille(e => { e.regles.partRisque = 60; })), [[700, 100], [0, 0], [0, 0]]));
+test('les projets comptent dans la part sans risque', () => egal(rep(mixte(60, voyage())), [[300, 30], [280, 28], [420, 42]]));
+test('plafond du PEA atteint : la part risquée passe à l\'assurance-vie', () =>
+  egal(rep(mixte(60, e => { e.comptes[1].versements = 149900; })), [[0, 0], [280, 40], [420, 60]]));
+test('la part stable ne suit pas le rendement de la bourse', () => {
+  const fin = (p, r) => M.projeter(mixte(p), P, JOUR, { annees: 20, rendement: r }).at(-1).total;
+  vrai(fin(0, 7) < fin(60, 7) && fin(60, 7) < fin(100, 7)); vrai(fin(0, 0) > fin(100, 0));
 });
 
 // Suivi et anciennes données

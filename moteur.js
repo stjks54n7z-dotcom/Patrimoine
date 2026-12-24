@@ -61,9 +61,9 @@ export function etatVide() {
       { id: 'nourriture', nom: 'Nourriture', montant: 0, type: 'variable' },
       { id: 'loisirs', nom: 'Loisirs', montant: 0, type: 'loisirs' },
     ] },
-    comptes: [], depenses: [], mouvements: [], prevus: {}, recos: {}, parametres: {}, projets: [], historique: {}, etf: null,
+    comptes: [], depenses: [], mouvements: [], prevus: {}, recos: {}, parametres: {}, projets: [], historique: {},
     apparence: { couleur: 'vert', ordre: [], masques: [] },
-    regles: { precaution: 8000, precautionAtteinte: false, amorceAV: 500, projets: 0 },
+    regles: { precaution: 8000, precautionAtteinte: false, amorceAV: 500, projets: 0, partRisque: 60 },
     projection: { hausse: 2, inflation: 2, frais: 0.2, annees: 30, reel: false, avecHausse: false },
   };
 }
@@ -223,17 +223,18 @@ export const eligibleLep = (etat, params) =>
   etat.profil.rfr == null ? null : etat.profil.rfr <= plafondRfrLep(etat, params);
 
 // ---------- Plan d'épargne ----------
-const ORDRE_REPARTITION = ['precaution', 'amorceAV', 'projets', 'pea', 'av'];
+const ORDRE_REPARTITION = ['precaution', 'amorceAV', 'projets', 'longTerme'];
 
-function repartir(montant, s, etat, params) {
+/** `deja` : versements long terme déjà faits ce mois-ci, pour garder la bonne proportion sur le mois entier. */
+function repartir(montant, s, etat, params, deja = { risque: 0, stable: 0 }) {
   const r = etat.regles;
   let reste = montant;
   const lignes = [];
-  const verser = (type, motif, max) => {
+  const verser = (type, motif, max, poche = type) => {
     const m = arrondi(Math.min(reste, Math.max(0, max)));
     if (m <= 0) return;
     lignes.push({ type, motif, montant: m });
-    s.solde[type] = arrondi((s.solde[type] || 0) + m);
+    s.solde[poche] = arrondi((s.solde[poche] || 0) + m);
     s.verse[type] = arrondi((s.verse[type] || 0) + m);
     reste = arrondi(reste - m);
   };
@@ -243,8 +244,14 @@ function repartir(montant, s, etat, params) {
     precaution: () => verser('ldds', 'précaution', Math.min(r.precaution - libre('ldds'), place('ldds'))),
     amorceAV: () => verser('av', 'lancer les 8 ans', r.amorceAV - s.verse.av),
     projets: () => verser('livretA', 'projets', Math.min(r.projets - libre('livretA'), place('livretA'))),
-    pea: () => verser('pea', 'long terme', param(etat, params, 'pea_plafond') - s.verse.pea),
-    av: () => verser('av', 'long terme', Infinity),
+    longTerme: () => {
+      const total = reste + deja.risque + deja.stable;
+      const risque = Math.min(reste, Math.max(0, Math.round(total * (r.partRisque ?? 100) / 100) - deja.risque));
+      const stable = (r.partRisque ?? 100) >= 100 ? 0 : arrondi(reste - risque);
+      verser('pea', 'long terme', Math.min(arrondi(reste - stable), param(etat, params, 'pea_plafond') - s.verse.pea));
+      verser('av', 'long terme', arrondi(reste - stable)); // plafond du PEA atteint
+      verser('av', 'part stable', Infinity, 'stable');
+    },
   };
   for (const e of ORDRE_REPARTITION) { if (reste <= 0) break; etapes[e](); }
   return lignes;
@@ -281,6 +288,9 @@ export function simuler(etat, params, { jour, mois: nb, rendement = null, hausse
     const taux = d.groupe === 'livret' ? param(etat, params, d.taux) : rendement - frais;
     facteur[t] = Math.pow(1 + taux / 100, 1 / 12);
   }
+  // Part stable (fonds en euros) : pas de taux connu, celui du Livret A sert de repère.
+  s.solde.stable = 0;
+  if (rendement !== null) facteur.stable = facteur.livretA;
   // Un LEP devenu inéligible rejoint la précaution.
   let transfertLep = 0;
   if (eligibleLep(etat, params) === false && s.solde.lep > 0) {
@@ -288,6 +298,8 @@ export function simuler(etat, params, { jour, mois: nb, rendement = null, hausse
     s.solde.lep = arrondi(s.solde.lep - transfertLep);
     s.solde.ldds = arrondi(s.solde.ldds + transfertLep);
   }
+  const faits = etat.mouvements.filter(m => m.nature === 'versement' && moisMvt(m) === depart);
+  const deja = { risque: somme(faits.filter(m => m.compte === 'pea' || m.motif === 'long terme'), m => m.montant), stable: somme(faits.filter(m => m.motif === 'part stable'), m => m.montant) };
   const mois = [];
   for (let i = 0; i < nb; i++) {
     const m = moisPlus(depart, i);
@@ -295,7 +307,7 @@ export function simuler(etat, params, { jour, mois: nb, rendement = null, hausse
     const base = etat.budget.epargnesMois?.[m] ?? etat.budget.epargneVisee * Math.pow(1 + hausse / 100, Math.floor(i / 12));
     const prevu = arrondi(base + somme((i ? ponctuelsDuMois : primesDuMois)(etat, m), p => p.montant));
     const dejaVerse = i === 0 ? versementsDuMois(etat, m) : 0;
-    const lignes = repartir(Math.max(0, arrondi(prevu - dejaVerse)), s, etat, params);
+    const lignes = repartir(Math.max(0, arrondi(prevu - dejaVerse)), s, etat, params, i === 0 ? deja : undefined);
     mois.push({ mois: m, prevu, dejaVerse, lignes, transfertLep: i === 0 ? transfertLep : 0,
       precaution: arrondi(Math.max(0, s.solde.ldds - s.reserve.ldds)), total: arrondi(Math.max(0, somme(Object.values(s.solde)) - reserve)) });
   }
@@ -318,20 +330,25 @@ export function dateObjectif(etat, params, jour, objectif, { rendement, hausse =
   return mois.find((m, i) => m.total / Math.pow(1 + inflation / 100, i / 12) >= objectif)?.mois ?? null;
 }
 
-// ---------- ETF choisi par l'utilisateur ----------
-/** Parts entières achetables avec un montant, ou null sans prix connu. `ancien` : prix saisi il y a plus de 31 jours. */
-export function achatEtf(etat, montant, jour) {
-  const f = etat.etf;
-  if (!f?.nom || !(f.prix > 0)) return null;
-  const parts = Math.floor(arrondi(montant) / f.prix + 1e-9), cout = arrondi(parts * f.prix);
-  return { nom: f.nom, parts, cout, reste: arrondi(montant - cout), ancien: !f.datePrix || jourPlus(f.datePrix, 31) < jour };
-}
-export function texteEtf(etat, montant, jour) {
-  const a = achatEtf(etat, montant, jour);
-  if (!a) return etat.etf?.nom ? `ETF : ${etat.etf.nom}. Saisis le prix d'une part pour connaître le nombre à acheter.` : '';
-  return (a.parts ? `${a.nom} : achète ${a.parts} part${a.parts > 1 ? 's' : ''}, soit ${euro(a.cout)} hors frais de courtage.${a.reste ? ` Les ${euro(a.reste)} restants attendent sur le PEA.` : ''}`
-    : `${a.nom} : une part coûte ${euro(etat.etf.prix)}, plus que ce versement. Laisse l'argent sur le PEA jusqu'au prochain.`)
-    + (a.ancien ? ' Prix saisi il y a plus d\'un mois : mets-le à jour.' : '');
+// ---------- Répartition par niveau de risque ----------
+export const NIVEAUX = {
+  disponible: { nom: 'Sans risque', detail: 'livrets et projets, disponible à tout moment' },
+  stable: { nom: 'Stable', detail: 'fonds en euros d\'assurance-vie, peu risqué' },
+  risque: { nom: 'Risqué', detail: 'actions sur le PEA, à garder au moins 8 ans' },
+};
+const niveauDe = (type, motif) => TYPES[type].groupe === 'livret' ? 'disponible' : type === 'av' && motif !== 'long terme' ? 'stable' : 'risque';
+/** Répartition de tout l'argent placé pour le mois, déjà versé ou non. Les pourcentages font toujours 100. */
+export function repartitionRisque(etat, params, jour) {
+  const mois = moisEpargne(etat, jour), t = { disponible: 0, stable: 0, risque: 0 };
+  for (const l of simuler(etat, params, { jour, mois: 1 })[0].lignes) t[niveauDe(l.type, l.motif)] += l.montant;
+  for (const m of etat.mouvements) if (m.nature === 'versement' && moisMvt(m) === mois) t[niveauDe(m.compte, m.motif)] += m.montant;
+  for (const x of projetsDuMois(etat, mois)) t.disponible += Math.max(x.prevu, x.verse);
+  const total = arrondi(t.disponible + t.stable + t.risque);
+  if (total <= 0) return [];
+  const l = Object.entries(t).map(([niveau, m]) => ({ niveau, montant: arrondi(m), pct: Math.floor(m / total * 100), r: m / total * 100 % 1 }));
+  const manque = 100 - l.reduce((s, x) => s + x.pct, 0);
+  [...l].sort((a, b) => b.r - a.r).slice(0, manque).forEach(x => { x.pct++; });
+  return l.map(({ r, ...x }) => x);
 }
 
 // ---------- Conseiller ----------
@@ -421,10 +438,11 @@ const REGLES = [
         } else texte = `Précaution : ${euroCourt(soldeLibre(etat, 'ldds'))} sur ${euroCourt(cible)}. Tant qu'elle n'est pas complète, toute l'épargne va ici.`;
       } else if (l.motif === 'lancer les 8 ans') texte = 'Ta précaution est complète. Ouvrir un contrat à frais bas maintenant fait démarrer le délai fiscal de 8 ans.';
       else if (l.motif === 'projets') texte = `Pour tes projets et vacances, objectif ${euroCourt(etat.regles.projets)}.`;
-      else if (l.type === 'pea') texte = `Ta précaution est complète : place au long terme, sur ${etat.etf?.nom ? 'l\'ETF que tu as choisi' : 'un ETF MSCI World éligible au PEA à frais bas'}. Sa valeur peut baisser fortement, rien n'est garanti. ${texteEtf(etat, l.montant, jour)}`.trim();
+      else if (l.type === 'pea') texte = 'C\'est ta part risquée, pour le long terme : des actions très diversifiées, sur le PEA. Sa valeur peut baisser fortement, rien n\'est garanti.';
+      else if (l.motif === 'part stable') texte = 'C\'est ta part stable : choisis le fonds en euros du contrat, peu risqué. Son rendement change chaque année et n\'est pas garanti.';
       else texte = 'Le plafond de versements du PEA est atteint : l\'assurance-vie prend le relais. Le capital en unités de compte n\'est pas garanti.';
       return { id: `versement-${mois}-${l.type}-${l.motif}`, priorite: 2, titre: `Vire ${euroCourt(l.montant)} sur ${l.type === 'av' ? 'une assurance-vie' : `le ${nom}`}`,
-        texte: texte + (i === 0 ? dontPrimes : ''), montant: l.montant, action: { type: 'versement', vers: l.type } };
+        texte: texte + (i === 0 ? dontPrimes : ''), montant: l.montant, action: { type: 'versement', vers: l.type, motif: l.motif } };
     });
   },
   function plafondPea({ etat, params }) {
@@ -521,7 +539,7 @@ export function appliquer(etat, reco, jour, montant, id = `m${Date.now()}`) {
     const loisirs = e.budget.categories.find(c => c.type === 'loisirs');
     e.depenses.push({ id: `d${id}`, date: jour, montant, categorie: loisirs.id, libelle: 'Balayage vers l\'épargne' });
   }
-  e.mouvements.push({ id, date: jour, compte: vers, montant, nature: type, ...(type === 'versement' && etiquette(etat, jour)) });
+  e.mouvements.push({ id, date: jour, compte: vers, montant, nature: type, ...(type === 'versement' && { motif: reco.action.motif, ...etiquette(etat, jour) }) });
   return majPrecaution(e);
 }
 export function majPrecaution(e) {

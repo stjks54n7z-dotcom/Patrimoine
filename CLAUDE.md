@@ -6,7 +6,7 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 
 ## Ce qui a été fait
 - Au départ, une app iOS native était prévue. Choix final : une page web, car tout doit rester gratuit, sans compte Apple payant.
-- Moteur de calcul et de conseil, avec 76 tests réussis.
+- Moteur de calcul et de conseil, avec 80 tests réussis.
 - Six écrans : Accueil, Budget, Projets, Comptes, Plan, Graphiques (Suivi et Projections). Plus les Réglages.
 - Salaire et épargne saisis mois par mois ; un mois vide utilise le montant habituel.
 - Option « payé en fin de mois » : à partir du jour de paie, salaire, versements et projets comptent pour le mois suivant (`moisEpargne`, champ `mois` des mouvements). Les dépenses restent dans leur mois.
@@ -23,7 +23,7 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 - `tests.html` et `tests.js` : tests du moteur, à ouvrir via un serveur local (pas en `file://`)
 
 ## Règles du conseiller
-1. Précaution d'abord, sur le LDDS (montant réglable), puis ouverture de l'assurance-vie, puis projets sur le Livret A, puis PEA. Quand le plafond de versements du PEA est atteint, assurance-vie.
+1. Précaution d'abord, sur le LDDS (montant réglable), puis ouverture de l'assurance-vie, puis projets sur le Livret A, puis long terme : part risquée sur le PEA, part stable sur l'assurance-vie en fonds en euros. Quand le plafond de versements du PEA est atteint, assurance-vie.
 2. Précaution entamée : la reconstituer, PEA suspendu.
 3. LEP inéligible (revenu fiscal de référence et parts) : transfert vers le LDDS.
 4. PER : seulement pour la part de revenu net imposable au-dessus de la tranche à 11 %. Ne pas utiliser le revenu fiscal de référence, qui inclut les heures sup exonérées. Rappel en novembre.
@@ -32,7 +32,7 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 7. Loisirs non dépensés : proposés à l'épargne en fin de mois.
 8. Projets : versement calculé d'après l'objectif et la date, retiré du reste à vivre, à côté du plan d'épargne. Support selon le délai, jamais la bourse pour un projet proche.
 9. Salaire différent de l'habitude : proposer d'adapter l'épargne du mois seulement.
-10. ETF : un seul fonds, choisi par l'utilisateur, le même chaque mois. Pas de fonds ni d'action « du mois ». Prix de la part saisi à la main, nombre de parts entières calculé.
+10. Niveau de risque choisi par l'utilisateur (`partRisque`, 60 % par défaut) ; répartition du mois affichée en sans risque, stable, risqué. Pas de nom de fonds ni d'action : l'utilisateur n'en veut pas.
 11. Aucun rendement présenté comme garanti. Garder la mention « recommandations indicatives ».
 
 ## À respecter

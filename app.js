@@ -141,7 +141,7 @@ const ecrans = {
   plan() {
     const j = aujourdhui(), mois = M.simuler(etat, params, { jour: j, mois: 24 }), projets = M.calendrierProjets(etat, j, 24);
     const passes = Object.keys(etat.prevus).filter(m => m < M.moisDe(j)).sort().reverse().slice(0, 12);
-    return `${tete('Plan d\'épargne')}${blocs.placement.rendu()}<h2>Les 24 prochains mois</h2><p style="margin-bottom:10px">Dans l'ordre : précaution de ${euroCourt(etat.regles.precaution)}, ouverture de l'assurance-vie${etat.regles.projets ? `, projets (${euroCourt(etat.regles.projets)})` : ''}${etat.projets.length ? ', puis PEA. Tes projets avancent à côté.' : ', puis PEA.'}</p><ul class="liste">${mois.map((m, i) => `<li><div class="entre"><strong>${h(majuscule(M.libelleMois(m.mois)))}</strong><span class="num">${euroCourt(M.arrondi(m.prevu + projets[i].lignes.reduce((t, l) => t + l.montant, 0)))}</span></div>
+    return `${tete('Plan d\'épargne')}${blocs.placement.rendu()}<h2>Les 24 prochains mois</h2><p style="margin-bottom:10px">Dans l'ordre : précaution de ${euroCourt(etat.regles.precaution)}, ouverture de l'assurance-vie${etat.regles.projets ? `, projets (${euroCourt(etat.regles.projets)})` : ''}${etat.projets.length ? ', puis ' : ', puis '}${etat.regles.partRisque} % risqué (PEA) et ${100 - etat.regles.partRisque} % stable (assurance-vie).${etat.projets.length ? ' Tes projets avancent à côté.' : ''}</p><ul class="liste">${mois.map((m, i) => `<li><div class="entre"><strong>${h(majuscule(M.libelleMois(m.mois)))}</strong><span class="num">${euroCourt(M.arrondi(m.prevu + projets[i].lignes.reduce((t, l) => t + l.montant, 0)))}</span></div>
         ${m.lignes.map(l => `<div class="entre doux"><span>${TYPES[l.type].nom}, ${h(l.motif)}</span><span class="num">${euroCourt(l.montant)}</span></div>`).join('')}
         ${projets[i].lignes.filter(l => l.montant).map(l => `<div class="entre doux"><span>${h(l.nom)}, projet</span><span class="num">${euroCourt(l.montant)}</span></div>`).join('')}
         ${m.dejaVerse ? `<div class="entre doux"><span>Déjà versé</span><span class="num">${euroCourt(m.dejaVerse)}</span></div>` : ''}
@@ -164,7 +164,7 @@ const ecrans = {
         <label class="case" style="margin:0">En euros d'aujourd'hui (inflation de ${String(p.inflation).replace('.', ',')} %)<input type="checkbox" data-proj="reel"${p.reel ? ' checked' : ''}></label></div>
       <h2>Date estimée par objectif</h2><div class="carte table"><table><thead><tr><th>Rendement</th>${objectifs.map(x => `<th>${euroRond(x)}</th>`).join('')}</tr></thead><tbody>
         ${M.SCENARIOS.map(r => `<tr><th>${r} %</th>${objectifs.map(x => { const d = M.dateObjectif(etat, params, j, x, { ...o, rendement: r }); return `<td>${d ? d.slice(0, 4) : 'plus de 60 ans'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
-      <p class="pied">Aucun rendement n'est garanti. Le scénario à 0 % n'est pas le pire cas : la bourse a déjà perdu environ la moitié de sa valeur sur certaines périodes. Le rendement s'applique au PEA et aux autres placements, après ${String(p.frais).replace('.', ',')} % de frais ; les livrets gardent leur taux actuel. Impôts à la sortie non déduits. L'argent de tes projets, destiné à être dépensé, n'est pas compté.</p>`;
+      <p class="pied">Aucun rendement n'est garanti. Le scénario à 0 % n'est pas le pire cas : la bourse a déjà perdu environ la moitié de sa valeur sur certaines périodes. Le rendement s'applique au PEA et aux autres placements, après ${String(p.frais).replace('.', ',')} % de frais ; les livrets gardent leur taux actuel et la part stable est calculée au taux du Livret A. Impôts à la sortie non déduits. L'argent de tes projets, destiné à être dépensé, n'est pas compté.</p>`;
   },
   graphiques() {
     const onglets = [['suivi', 'Suivi'], ['projections', 'Projections']];
@@ -219,14 +219,16 @@ const blocs = {
     const j = aujourdhui(), mois = M.moisEpargne(etat, j), m = M.simuler(etat, params, { jour: j, mois: 1 })[0];
     const projets = M.projetsDuMois(etat, mois).filter(x => x.prevu > 0 || x.verse > 0);
     const primes = M.primesDuMois(etat, mois);
-    const POURQUOI = { 'précaution': 'précaution, à compléter en premier', 'lancer les 8 ans': 'pour démarrer le délai fiscal de 8 ans', projets: 'réserve générale pour tes projets', 'long terme': 'long terme, la valeur peut baisser' };
+    const POURQUOI = { 'précaution': 'précaution, à compléter en premier', 'lancer les 8 ans': 'pour démarrer le délai fiscal de 8 ans', projets: 'réserve générale pour tes projets', 'long terme': 'part risquée, à garder au moins 8 ans', 'part stable': 'part stable, sur le fonds en euros' };
+    const rep = M.repartitionRisque(etat, params, j), attente = rep.length && !rep.find(x => x.niveau === 'risque').montant && etat.regles.partRisque > 0;
     const ligne = (nom, detail, montant) => `<li><div class="entre"><span>${h(nom)}</span><strong class="num">${montant}</strong></div><span class="doux">${h(detail)}</span></li>`;
-    const lignes = [...m.lignes.map(l => ligne(TYPES[l.type].nom, [POURQUOI[l.motif], l.type === 'pea' && M.texteEtf(etat, l.montant, j)].filter(Boolean).join('. '), euroCourt(l.montant))),
+    const lignes = [...m.lignes.map(l => ligne(TYPES[l.type].nom, POURQUOI[l.motif], euroCourt(l.montant))),
       ...projets.map(x => ligne(`${x.projet.emoji} ${x.projet.nom}`, x.aVerser ? M.supportProjet(etat, params, x.projet, j) : 'projet, versement du mois fait', euroCourt(x.aVerser || x.verse) + (x.aVerser ? '' : ' ✓'))),
       ...(m.dejaVerse ? [ligne('Épargne déjà versée', 'déjà notée dans l\'app', `${euroCourt(m.dejaVerse)} ✓`)] : [])];
-    return `<h2>Où placer mon argent en ${h(M.libelleMois(mois))}</h2>${lignes.length ? `<ul class="liste">${lignes.join('')}</ul>` : '<p class="carte">Indique une épargne mensuelle dans les Réglages, ou crée un projet, pour savoir où placer ton argent.</p>'}
-      ${etat.etf && !m.lignes.some(l => l.type === 'pea') ? `<p class="doux" style="margin-top:8px">${h(etat.etf.nom)} : rien à acheter pour le moment d'après ton plan.</p>` : ''}
-      <button class="lien" data-act="etf">${etat.etf ? 'Mon ETF et son prix' : 'Choisir mon ETF'}</button>
+    return `<h2>Où placer mon argent en ${h(M.libelleMois(mois))}</h2>${rep.length ? `<div class="carte" style="margin-bottom:10px"><h3>Répartition du mois</h3><div class="parts" aria-hidden="true">${rep.filter(x => x.montant).map(x => `<i style="flex:${x.montant};background:var(--s${COULEUR_NIVEAU[x.niveau]})"></i>`).join('')}</div>
+      ${rep.map(x => `<div class="niveau"><div class="entre"><span><i class="cle" style="background:var(--s${COULEUR_NIVEAU[x.niveau]})"></i>${M.NIVEAUX[x.niveau].nom}</span><span class="num"><strong>${x.pct} %</strong>, ${euroCourt(x.montant)}</span></div><p class="doux">${h(M.NIVEAUX[x.niveau].detail)}</p></div>`).join('')}
+      ${attente ? '<p class="doux" style="margin-top:10px">Rien de risqué ce mois-ci : ta précaution et tes premières étapes passent avant.</p>' : ''}</div>` : ''}${lignes.length ? `<ul class="liste">${lignes.join('')}</ul>` : '<p class="carte">Indique une épargne mensuelle dans les Réglages, ou crée un projet, pour savoir où placer ton argent.</p>'}
+      <button class="lien" data-act="risque">Changer mon niveau de risque</button>
       <div class="carte" style="margin-top:10px"><h3>À savoir ce mois-ci</h3><ul class="reperes">${[...primes.map(p => `${p.libelle} de ${euroCourt(p.montant)} : comprise dans la répartition ci-dessus.`), ...M.reperesDuMois(j)].map(t => `<li>${h(t)}</li>`).join('')}</ul></div>`;
   } },
   graphique: { nom: 'Graphique des 6 derniers mois', rendu: () => `<h2>Mois par mois</h2><div class="carte">${graphMois(6, 'accueil')}</div>` },
@@ -367,20 +369,13 @@ function feuilleMouvement(id, sens) {
       enregistrer(M.mouvementProjet(etat, id, sens * v.montant, aujourdhui(), nouvelId()), retrait ? 'Retrait noté' : 'Versement noté');
     });
 }
-const ETF = [['Amundi PEA Monde (DCAM)', 'FR001400U5Q4'], ['iShares MSCI World Swap PEA (WPEA)', 'IE0002XZSHO1'], ['Amundi MSCI World Swap (CW8)', 'LU1681043599']];
-function feuilleEtf() {
-  const f = etat.etf, connu = ETF.find(x => x[0] === f?.nom);
-  feuille('Mon ETF', '<p style="margin-bottom:14px">Le même fonds chaque mois : seul le montant change. L\'app calcule le nombre de parts à acheter sur ton PEA.</p>'
-    + choix('fonds', 'Fonds', [...ETF.map(([n, i]) => [n, `${n}, ${i}`]), ['', 'Autre fonds']], f && !connu ? '' : f?.nom ?? ETF[0][0])
-    + champ('autre', 'Nom de l\'autre fonds (seulement si « Autre fonds »)', connu ? '' : f?.nom)
-    + champ('prix', 'Prix d\'une part, lu chez ton courtier', f?.prix, { montant: true, requis: true })
-    + `<p class="doux" style="margin-bottom:14px">${f?.datePrix ? `Prix saisi le ${dateFr(f.datePrix)}. ` : ''}Le prix change tous les jours : mets-le à jour avant d'acheter. La valeur d'un ETF peut baisser fortement, rien n'est garanti. Vérifie le code ISIN et les frais chez ton courtier.</p>`, 'Enregistrer',
-    v => {
-      const nom = v.fonds || v.autre.trim();
-      if (!nom) throw new Error('Écris le nom de ton fonds.');
-      if (!v.prix) throw new Error('Le prix doit être supérieur à zéro.');
-      modifier(e => { e.etf = { nom, prix: v.prix, datePrix: aujourdhui() }; }, 'ETF enregistré');
-    }, f && (() => modifier(e => { e.etf = null; }, 'ETF retiré')));
+const COULEUR_NIVEAU = { disponible: 0, stable: 2, risque: 1 };
+const PROFILS = [[0, 'Aucun risque'], [30, 'Prudent'], [60, 'Équilibré'], [80, 'Dynamique'], [100, 'Tout en bourse']];
+function feuilleRisque() {
+  feuille('Niveau de risque', '<p style="margin-bottom:14px">Il partage ton épargne long terme, une fois ta précaution complète. Tes livrets et tes projets restent sans risque.</p>'
+    + choix('part', 'Mon profil', PROFILS.map(([p, n]) => [String(p), `${n} : ${p} % risqué, ${100 - p} % stable`]), String(etat.regles.partRisque))
+    + `<p class="doux" style="margin-bottom:14px">Pour choisir, imagine une chute de moitié de la bourse, comme c'est déjà arrivé. Sur 1 000 € placés, tu perdrais environ ${PROFILS.filter(([p]) => p).map(([p, n]) => `${euroRond(p * 5)} (${n.toLowerCase()})`).join(', ')}. Prends un niveau où tu ne vendrais pas dans la panique.</p>`, 'Enregistrer',
+    v => modifier(e => { e.regles.partRisque = Number(v.part); }, 'Niveau de risque enregistré'));
 }
 function feuillePersonnaliser() {
   feuille('Personnaliser', choix('couleur', 'Couleur de l\'app', COULEURS, etat.apparence.couleur) + `<h3>Accueil</h3><p class="doux" style="margin:4px 0 10px">Coche ce que tu veux voir et change l'ordre avec les flèches.</p>
@@ -409,7 +404,7 @@ function feuilleReglages() {
     <h3>Projections</h3><br><div class="duo">${champ('hausse', 'Hausse épargne, %', e.projection.hausse, m)}${champ('inflation', 'Inflation, %', e.projection.inflation, m)}</div>
     <h3>Primes et 13e mois</h3><ul class="liste" style="margin:10px 0">${e.revenus.ponctuels.map(p => `<li><button type="button" class="ligne" data-act="ponctuel" data-id="${h(p.id)}"><span class="entre"><span>${h(p.libelle)}</span><span class="num">${euroCourt(p.montant)}</span></span><span class="doux">${h(M.libelleMois(p.mois))}${p.annuel ? ', puis chaque année' : ''}</span></button></li>`).join('') || '<li class="doux">Aucune prime.</li>'}</ul>
     <button type="button" class="lien" data-act="ponctuel">Ajouter une prime</button><br><br>
-    <h3>Autres</h3><div class="rangee"><button type="button" data-act="personnaliser">Personnaliser l'app</button><button type="button" data-act="salaires">Salaires par mois</button><button type="button" data-act="etf">Mon ETF</button><button type="button" data-act="taux">Taux et plafonds</button><button type="button" data-act="exporter">Exporter une sauvegarde</button><button type="button" data-act="restaurer">Restaurer</button></div>
+    <h3>Autres</h3><div class="rangee"><button type="button" data-act="personnaliser">Personnaliser l'app</button><button type="button" data-act="salaires">Salaires par mois</button><button type="button" data-act="risque">Niveau de risque</button><button type="button" data-act="taux">Taux et plafonds</button><button type="button" data-act="exporter">Exporter une sauvegarde</button><button type="button" data-act="restaurer">Restaurer</button></div>
     <p class="doux" style="margin-top:12px">Tes données ne sont que sur cet appareil. Exporte une sauvegarde de temps en temps.</p>`, 'Enregistrer',
     v => {
       if (!v.parts || v.parts < 1) throw new Error('Il faut au moins 1 part.');
@@ -487,7 +482,7 @@ const actions = {
   mois: n => { const m = M.moisPlus(moisVu ?? M.moisDe(aujourdhui()), Number(n)); moisVu = m < M.moisDe(aujourdhui()) ? m : null; afficher(); },
   vue: id => { vueGraph = id; afficher(); },
   salaire: feuilleSalaire, salaires: feuilleSalaires, projet: feuilleProjet, verser: id => feuilleMouvement(id, 1), retirer: id => feuilleMouvement(id, -1),
-  etf: feuilleEtf, personnaliser: feuillePersonnaliser, monter: id => deplacer(id, -1), descendre: id => deplacer(id, 1),
+  risque: feuilleRisque, personnaliser: feuillePersonnaliser, monter: id => deplacer(id, -1), descendre: id => deplacer(id, 1),
   depense: feuilleDepense, categorie: feuilleCategorie, compte: feuilleCompte, ponctuel: feuillePonctuel,
   reglages: feuilleReglages, taux: feuilleTaux, csv: feuilleCsv, restaurer: feuilleRestaurer, exporter, fermer,
   faire: id => feuilleFaire(recos.find(r => r.id === id)), reporter: id => feuilleReporter(recos.find(r => r.id === id)),

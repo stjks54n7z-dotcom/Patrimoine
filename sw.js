@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale sinon : l'app s'ouvre aussi hors connexion.
-const CACHE = 'patrimoine-v4';
+const CACHE = 'patrimoine-v5';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'moteur.js', 'graphiques.js', 'parametres.json', 'manifest.webmanifest', 'icone-180.png', 'icone-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('patrimoine-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
