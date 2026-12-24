@@ -1,0 +1,174 @@
+// Tests du moteur. Personnage fictif : aucun chiffre réel ici.
+import * as M from './moteur.js';
+const P = await (await fetch('./parametres.json')).json();
+
+const resultats = [];
+const test = (nom, f) => { try { f(); resultats.push({ nom, ok: true }); } catch (e) { resultats.push({ nom, ok: false, erreur: e.message }); } };
+const egal = (a, b) => { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error(`obtenu ${x}, attendu ${y}`); };
+const vrai = (v, msg) => { if (!v) throw new Error(msg || 'condition fausse'); };
+
+function camille(modif = () => {}) {
+  const e = M.etatVide();
+  e.profil = { parts: 2, rfr: 60000, revenuImposable: 50000 };
+  e.revenus.netMensuel = 2500;
+  e.budget.epargneVisee = 700;
+  for (const c of e.budget.categories) c.montant = { fixes: 1000, abonnements: 50, nourriture: 250, loisirs: 400 }[c.id];
+  e.comptes = [
+    { id: 'l', type: 'ldds', nom: 'LDDS', solde: 0, versements: 0 },
+    { id: 'p', type: 'pea', nom: 'PEA', solde: 100, versements: 100, ouverture: '2024-02-29' },
+  ];
+  modif(e);
+  return e;
+}
+const JOUR = '2027-03-10';
+const ids = (e, j = JOUR) => M.conseiller(e, P, j).map(r => r.id);
+const trouve = (e, debut, j = JOUR) => M.conseiller(e, P, j).find(r => r.id.startsWith(debut));
+const pleine = e => { e.comptes[0].solde = e.comptes[0].versements = 8000; };
+const avecAv = e => e.comptes.push({ id: 'a', type: 'av', nom: 'AV', solde: 500, versements: 500, ouverture: '2026-01-01' });
+
+// Dates
+test('mois suivant au passage d\'année', () => egal([M.moisPlus('2026-12', 1), M.moisPlus('2027-01', -1)], ['2027-01', '2026-12']));
+test('5 ans après un 29 février', () => egal(M.anneesPlus('2024-02-29', 5), '2029-02-28'));
+
+// Impôt
+const b25 = P.baremes.find(b => b.revenus === 2025);
+test('impôt nul sous le premier seuil', () => egal(M.impotBrut(11600, 1, b25), 0));
+test('impôt à la limite de la tranche à 11 %', () => egal(M.impotBrut(29579, 1, b25), 1977.69));
+test('impôt dans la tranche à 30 %', () => egal(M.impotBrut(40000, 1, b25), 5103.99));
+test('quotient familial', () => egal(M.impotBrut(59158, 2, b25), 3955.38));
+test('tranche marginale de part et d\'autre du seuil', () => egal([M.trancheMarginale(59158, 2, b25), M.trancheMarginale(59160, 2, b25)], [11, 30]));
+test('le barème en projet n\'est pas utilisé', () => egal(M.baremeConfirme(P).revenus, 2025));
+
+// Budget
+test('reste à vivre de départ', () => egal(M.budgetDuMois(camille(), JOUR).reste, 750));
+test('les charges fixes saisies ne comptent pas deux fois', () => {
+  const e = camille(e => e.depenses.push({ date: '2027-03-02', montant: 900, categorie: 'fixes' }));
+  egal(M.budgetDuMois(e, JOUR).reste, 750);
+});
+test('un dépassement de charges fixes réduit le reste', () => {
+  const e = camille(e => e.depenses.push({ date: '2027-03-02', montant: 1100, categorie: 'fixes' }));
+  egal(M.budgetDuMois(e, JOUR).reste, 650);
+});
+test('les dépenses d\'un autre mois sont ignorées', () => {
+  const e = camille(e => e.depenses.push({ date: '2027-02-28', montant: 100, categorie: 'loisirs' }));
+  egal(M.budgetDuMois(e, JOUR).reste, 750);
+});
+test('la prime n\'entre pas dans le reste à vivre', () => {
+  const e = camille(e => e.revenus.ponctuels.push({ libelle: 'Prime', mois: '2027-03', montant: 3000 }));
+  egal(M.budgetDuMois(e, JOUR).reste, 750);
+});
+
+// Plan
+test('règle 1 : tout va au LDDS avant la précaution', () => egal(M.simuler(camille(), P, { jour: JOUR, mois: 1 })[0].lignes, [{ type: 'ldds', motif: 'précaution', montant: 700 }]));
+test('date de la précaution', () => egal(M.datePrecaution(camille(), P, JOUR), '2028-02'));
+test('règles 3 et 4 : bascule assurance-vie puis PEA', () => {
+  const m = M.simuler(camille(e => { e.comptes[0].solde = 7900; }), P, { jour: JOUR, mois: 1 })[0];
+  egal(m.lignes.map(l => [l.type, l.montant]), [['ldds', 100], ['av', 500], ['pea', 100]]);
+});
+test('règle 7 : une prime suit les priorités, projets compris', () => {
+  const e = camille(e => { pleine(e); avecAv(e); e.regles.projets = 1000; e.revenus.ponctuels.push({ libelle: 'Prime', mois: '2027-03', montant: 3000 }); });
+  egal(M.simuler(e, P, { jour: JOUR, mois: 1 })[0].lignes.map(l => [l.type, l.montant]), [['livretA', 1000], ['pea', 2700]]);
+});
+test('le 13e mois revient chaque année, la prime une fois', () => {
+  const e = camille(e => e.revenus.ponctuels.push({ libelle: '13e', mois: '2026-12', montant: 1000, annuel: true }, { libelle: 'Prime', mois: '2027-02', montant: 3000 }));
+  egal([M.prevuDuMois(e, '2027-12'), M.prevuDuMois(e, '2028-02'), M.prevuDuMois(e, '2025-12')], [1700, 700, 700]);
+});
+test('plafond du PEA sur les versements, pas sur le solde', () => {
+  const e = camille(e => { pleine(e); avecAv(e); e.comptes[1].solde = 200000; e.comptes[1].versements = 149900; });
+  egal(M.simuler(e, P, { jour: JOUR, mois: 1 })[0].lignes.map(l => [l.type, l.montant]), [['pea', 100], ['av', 600]]);
+});
+test('chaque mois, la répartition égale le montant prévu', () => {
+  const e = camille(e => { e.regles.projets = 2000; });
+  for (const m of M.simuler(e, P, { jour: JOUR, mois: 400 })) egal(M.arrondi(m.lignes.reduce((t, l) => t + l.montant, 0)), m.prevu);
+});
+
+// Conseiller
+test('règle 5 : LEP inéligible, transfert proposé', () => egal(trouve(camille(e => e.comptes.push({ id: 'e', type: 'lep', solde: 300 })), 'lep-').montant, 300));
+test('règle 5 : LEP éligible, rien à signaler', () => vrai(!trouve(camille(e => { e.profil.rfr = 30000; e.comptes.push({ id: 'e', type: 'lep', solde: 300 }); }), 'lep-')));
+test('plafond du LEP pour 1 et 2 parts', () => egal([1, 2].map(parts => M.plafondRfrLep({ profil: { parts } }, P)), [23028, 35326]));
+test('règle 6 : pas de PER sous la tranche à 30 %', () => vrai(!trouve(camille(), 'per-')));
+test('règle 6 : PER limité au dépassement', () => egal(trouve(camille(e => { e.profil.revenuImposable = 60158; }), 'per-').titre.replace(/\s/g, ' '), 'PER : 1 000 € au plus à étudier'));
+test('règle 6 : rappel en novembre même sous le seuil', () => vrai(trouve(camille(), 'per-', '2027-11-10')));
+test('règle 6 : revenu imposable inconnu, aucun conseil chiffré', () => egal(trouve(camille(e => { e.profil.revenuImposable = null; }), 'per-').id, 'per-info-2027'));
+test('règle 2 : précaution entamée, reconstitution sans PEA', () => {
+  const e = camille(e => { e.comptes[0].solde = 5900; e.regles.precautionAtteinte = true; });
+  const r = trouve(e, 'versement-');
+  egal(r.action.vers, 'ldds'); vrai(/3 mois/.test(r.texte) && /Suspends le PEA/.test(r.texte), r.texte);
+  vrai(!ids(e).some(i => i.includes('-pea-')));
+});
+test('règle 8 : budget dépassé, en tête de liste', () => egal(ids(camille(e => e.depenses.push({ date: '2027-03-05', montant: 800, categorie: 'loisirs' })))[0], 'reste-2027-03'));
+test('règle 8 : dépenses trop rapides', () => vrai(trouve(camille(e => e.depenses.push({ date: '2027-03-05', montant: 400, categorie: 'loisirs' })), 'rythme-')));
+test('règle 8 : deux mois de retard, pas un seul', () => {
+  const e = camille(e => { e.prevus = { '2027-01': 700, '2027-02': 700 }; });
+  vrai(trouve(e, 'retard-'));
+  e.mouvements.push({ date: '2027-02-05', montant: 700, nature: 'versement' });
+  vrai(!trouve(e, 'retard-'));
+});
+test('règle 9 : le conseil PEA prévient du risque', () => vrai(/rien n'est garanti/.test(trouve(camille(e => { pleine(e); avecAv(e); }), 'versement-').texte)));
+test('balayage des loisirs en fin de mois seulement', () => {
+  const e = camille(e => e.depenses.push({ date: '2027-03-05', montant: 100, categorie: 'loisirs' }));
+  vrai(!trouve(e, 'balayage-')); egal(trouve(e, 'balayage-', '2027-03-30').montant, 300);
+});
+test('balayage : appliqué une seule fois', () => {
+  const e = camille(e => e.depenses.push({ date: '2027-03-05', montant: 100, categorie: 'loisirs' }));
+  const r = trouve(e, 'balayage-', '2027-03-30');
+  const s = M.appliquer(e, r, '2027-03-30', 300, 'x');
+  egal(M.soldeDe(s, 'ldds'), 300); vrai(!trouve(s, 'balayage-', '2027-03-30'));
+  egal(trouve(s, 'versement-', '2027-03-30').montant, 700);
+});
+test('taux périmés signalés après la révision', () => { vrai(!trouve(camille(), 'taux-', '2027-01-31')); vrai(trouve(camille(), 'taux-', '2027-02-01')); });
+
+// Actions
+test('marquer comme fait : solde à jour et conseil retiré', () => {
+  const e = camille(), r = trouve(e, 'versement-'), s = M.appliquer(e, r, JOUR, 700, 'x');
+  egal([M.soldeDe(s, 'ldds'), M.soldeDe(e, 'ldds')], [700, 0]); vrai(!trouve(s, 'versement-'));
+});
+test('virement partiel : le solde reste proposé', () => {
+  const e = camille(); egal(trouve(M.appliquer(e, trouve(e, 'versement-'), JOUR, 500, 'x'), 'versement-').montant, 200);
+});
+test('transfert du LEP : patrimoine inchangé', () => {
+  const e = camille(e => e.comptes.push({ id: 'e', type: 'lep', solde: 300, versements: 300 }));
+  const s = M.appliquer(e, trouve(e, 'lep-'), JOUR, 300, 'x');
+  egal([M.patrimoine(s), M.soldeDe(s, 'lep'), M.soldeDe(s, 'ldds')], [M.patrimoine(e), 0, 300]);
+  egal(M.versementsDuMois(s, '2027-03'), 0);
+});
+test('reporter masque jusqu\'à la date', () => {
+  const e = camille(); const id = trouve(e, 'versement-').id; e.recos[id] = { statut: 'reporte', jusqua: '2027-03-17' };
+  vrai(!ids(e).includes(id)); vrai(ids(e, '2027-03-17').includes(id));
+});
+test('assurance-vie créée au premier versement, avec sa date', () => {
+  const e = camille(pleine); const s = M.appliquer(e, trouve(e, 'versement-'), JOUR, 500, 'x');
+  egal(s.comptes.find(c => c.type === 'av').ouverture, JOUR);
+});
+
+// Projections
+const proj = o => M.projeter(camille(), P, JOUR, { annees: 20, ...o }).at(-1).total;
+test('les scénarios sont ordonnés', () => vrai(proj({ rendement: 0 }) < proj({ rendement: 3 }) && proj({ rendement: 3 }) < proj({ rendement: 7 })));
+test('l\'inflation réduit, la hausse d\'épargne augmente', () => vrai(proj({ rendement: 5, inflation: 2 }) < proj({ rendement: 5 }) && proj({ rendement: 5, hausse: 2 }) > proj({ rendement: 5 })));
+test('intérêts composés sur un an', () => {
+  const e = camille(e => { e.budget.epargneVisee = 0; e.comptes = [{ id: 'p', type: 'pea', solde: 10000, versements: 10000 }]; });
+  vrai(Math.abs(M.projeter(e, P, JOUR, { annees: 1, rendement: 5 }).at(-1).total - 10500) < 0.1);
+});
+test('date d\'un objectif', () => {
+  const d = r => M.dateObjectif(camille(), P, JOUR, 100000, { rendement: r });
+  vrai(d(7) < d(0)); egal(M.dateObjectif(camille(), P, JOUR, 1e9, { rendement: 7 }), null);
+});
+
+// CSV
+test('montants français', () => egal(['1 234,56 €', '-12,50', '1.234,56', '12.5', '', 'abc'].map(M.lireMontant), [1234.56, -12.5, 1234.56, 12.5, null, null]));
+test('relevé avec en-tête décalé, débit et guillemets', () => {
+  const r = M.lireReleve('Compte;123\n\nDate;Libellé;Débit euros;Crédit euros;\n05/03/2027;"CARREFOUR\nLYON";45,20;;\n06/03/2027;SALAIRE;;2500,00;\n', camille());
+  egal(r, { depenses: [{ date: '2027-03-05', montant: 45.2, libelle: 'CARREFOUR LYON', categorie: 'nourriture', doublon: false }], ignorees: 1 });
+});
+test('doublons repérés, deux achats identiques conservés', () => {
+  const csv = 'Date,Description,Amount\n2027-03-05,CAFE,-2.50\n2027-03-05,CAFE,-2.50\n';
+  const e = camille(e => e.depenses.push({ date: '2027-03-05', montant: 2.5, libelle: 'CAFE', categorie: 'loisirs' }));
+  egal(M.lireReleve(csv, e).depenses.map(d => d.doublon), [true, false]);
+});
+test('fichier sans colonnes reconnues : erreur claire', () => {
+  let m; try { M.lireReleve('a;b\n1;2', camille()); } catch (e) { m = e.message; } vrai(/introuvables/.test(m));
+});
+
+const ko = resultats.filter(r => !r.ok);
+document.getElementById('sortie').textContent =
+  `${resultats.length - ko.length} réussis, ${ko.length} en échec\n\n` + [...ko, ...resultats.filter(r => r.ok)].map(r => `${r.ok ? 'OK ' : 'KO '} ${r.nom}${r.erreur ? ' : ' + r.erreur : ''}`).join('\n');
