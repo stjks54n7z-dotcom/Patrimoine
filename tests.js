@@ -221,6 +221,35 @@ test('versement trop faible signalé, objectif atteint aussi', () => {
 test('compte lié supprimé : l\'argent du projet est à part', () => egal(M.patrimoine(camille(voyage({ compte: 'inconnu', solde: 50 }))), 150));
 test('compte trop bas pour ses projets : signalé', () => vrai(trouve(camille(voyage({ compte: 'l', solde: 50 })), 'reserve-')));
 
+// Payé en fin de mois
+const finMois = (f = () => {}) => camille(e => { e.revenus.paieFin = true; f(e); });
+const PAIE = '2027-03-26';
+test('paie en fin de mois : bascule le jour de paie, même en février et en décembre', () => {
+  const e = finMois(); egal(['2027-03-24', '2027-03-25', '2027-12-31'].map(j => M.moisEpargne(e, j)), ['2027-03', '2027-04', '2028-01']);
+  e.revenus.jourPaie = 31; egal([M.moisEpargne(e, '2027-02-28'), M.moisEpargne(camille(), PAIE)], ['2027-03', '2027-03']);
+});
+test('virement fait le jour de paie : compté le mois suivant, pas redemandé le 1er', () => {
+  const e = finMois(), s = M.appliquer(e, trouve(e, 'versement-', PAIE), PAIE, 700, 'x');
+  egal([M.versementsDuMois(s, '2027-03'), M.versementsDuMois(s, '2027-04')], [0, 700]);
+  vrai(!trouve(s, 'versement-', PAIE)); vrai(!trouve(s, 'versement-', '2027-04-02')); vrai(trouve(s, 'versement-', '2027-04-25'));
+});
+test('projet versé le jour de paie : le reste à vivre du mois en cours ne bouge pas', () => {
+  const e = finMois(voyage()), avant = M.budgetDuMois(e, PAIE).reste;
+  const m = M.appliquer(e, trouve(e, 'projet-2027', JOUR), JOUR, 300, 'a'), s = M.appliquer(m, trouve(m, 'projet-2027', PAIE), PAIE, 300, 'b');
+  egal([avant, M.budgetDuMois(s, PAIE).reste, M.budgetDuMois(s, '2027-04-02').reste, s.projets[0].solde], [450, 450, 450, 600]);
+  vrai(!trouve(s, 'projet-2027', '2027-04-02'));
+});
+test('prime reçue avec la paie : reportée une seule fois si elle n\'est pas placée', () => {
+  const e = finMois(e => { e.revenus.ponctuels.push({ libelle: 'Prime', mois: '2027-03', montant: 1000 }); e.mouvements.push({ date: '2027-03-02', montant: 700, nature: 'versement' }); });
+  egal([trouve(e, 'versement-', JOUR).montant, trouve(e, 'versement-', PAIE).montant], [1000, 1700]);
+  egal(trouve(M.appliquer(e, trouve(e, 'versement-', JOUR), JOUR, 1000, 'x'), 'versement-', PAIE).montant, 700);
+});
+test('rappel de paie : pour le mois suivant, retiré une fois noté', () => {
+  const e = finMois(); egal(trouve(e, 'salaire-', PAIE).action.mois, '2027-04');
+  e.revenus.salaires['2027-04'] = 2600; vrai(!trouve(e, 'salaire-', PAIE)); egal(trouve(e, 'ecart-', PAIE).action.mois, '2027-04');
+  egal(M.budgetDuMois(e, PAIE).revenu, 2500);
+});
+
 // ETF
 const etf = (prix, datePrix = JOUR) => e => { e.etf = { nom: 'Monde', prix, datePrix }; };
 test('ETF : parts entières et reste', () => egal(M.achatEtf(camille(etf(6.15)), 700, JOUR), { nom: 'Monde', parts: 113, cout: 694.95, reste: 5.05, ancien: false }));

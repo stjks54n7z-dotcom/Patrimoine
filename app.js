@@ -29,7 +29,7 @@ try { const t = localStorage.getItem(CLE); if (t) etat = normaliser(JSON.parse(t
 function enregistrer(e, message) {
   avant = etat; etat = e;
   const mois = M.moisDe(aujourdhui());
-  etat.prevus[mois] = M.prevuDuMois(etat, mois);
+  for (const m of [mois, M.moisEpargne(etat, aujourdhui())]) etat.prevus[m] = M.prevuDuMois(etat, m);
   etat.historique[mois] = M.photo(etat, mois);
   try { localStorage.setItem(CLE, JSON.stringify(etat)); }
   catch { message = 'Enregistrement impossible : exporte une sauvegarde'; }
@@ -91,7 +91,7 @@ const ecrans = {
     const salaire = etat.revenus.salaires[mois], propre = etat.budget.epargnesMois[mois] != null;
     return `${tete('Budget')}
       <div class="mois"><button class="rond" data-act="mois" data-id="-1" aria-label="Mois précédent">‹</button><strong>${h(majuscule(M.libelleMois(mois)))}</strong><button class="rond" data-act="mois" data-id="1" aria-label="Mois suivant"${passe ? '' : ' disabled'}>›</button></div>
-      <ul class="liste"><li><button class="ligne" data-act="salaire" data-id="${mois}"><span class="entre"><span>Salaire du mois</span><strong class="num">${euro(salaire ?? etat.revenus.netMensuel)}</strong></span>
+      <ul class="liste"><li><button class="ligne" data-act="salaire" data-id="${mois}"><span class="entre"><span>${etat.revenus.paieFin ? `Paie de fin ${h(M.libelleMois(M.moisPlus(mois, -1)))}` : 'Salaire du mois'}</span><strong class="num">${euro(salaire ?? etat.revenus.netMensuel)}</strong></span>
         <span class="doux">${salaire == null ? 'Net habituel. Touche pour saisir le vrai montant' : 'Saisi par toi'}${propre ? `, épargne du mois fixée à ${euroCourt(b.epargne)}` : ''}</span></button></li></ul>
       <button class="lien" data-act="salaires">Voir et saisir toute l'année</button>
       <div class="carte"><div class="entre"><h3>Reste à vivre</h3><strong class="num ${b.reste < 0 ? 'alerte' : ''}">${euro(b.reste)}</strong></div>
@@ -104,12 +104,13 @@ const ecrans = {
       <h2>Dépenses du mois</h2>${dep.length ? `<ul class="liste">${dep.map(d => `<li><button class="ligne" data-act="depense" data-id="${h(d.id)}"><span class="entre"><span>${h(d.libelle || nom(d.categorie))}</span><span class="num">${euro(d.montant)}</span></span><span class="doux">${h(nom(d.categorie))}, ${dateFr(d.date)}</span></button></li>`).join('')}</ul>` : '<p class="doux">Aucune dépense saisie ce mois-là.</p>'}`;
   },
   projets() {
-    const j = aujourdhui(), mois = M.projetsDuMois(etat, M.moisDe(j));
+    const j = aujourdhui(), moisE = M.moisEpargne(etat, j), mois = M.projetsDuMois(etat, moisE);
+    const quand = moisE === M.moisDe(j) ? 'ce mois-ci' : `pour ${M.libelleMois(moisE)}`;
     const total = M.totalProjets(etat), prevu = M.arrondi(mois.reduce((t, x) => t + x.prevu, 0));
     const reserve = etat.regles.projets;
     return `${tete('Projets')}
       ${mois.length ? `<p class="doux">Mis de côté pour ${mois.length} projet${mois.length > 1 ? 's' : ''}</p><p class="total">${euro(total)}</p>
-        <p class="doux">${euroCourt(prevu)} prévus ce mois-ci, déjà retirés du reste à vivre.</p>` : '<p>Crée une cagnotte par projet : voyage, voiture, cadeaux… Chacune a son objectif, sa date et son argent, séparés du reste.</p>'}
+        <p class="doux">${euroCourt(prevu)} prévus ${quand}, déjà retirés du reste à vivre.</p>` : '<p>Crée une cagnotte par projet : voyage, voiture, cadeaux… Chacune a son objectif, sa date et son argent, séparés du reste.</p>'}
       ${mois.map(({ projet: p, aVerser, verse }) => {
         const fin = M.dateProjet(etat, p, j), c = M.compteDuProjet(etat, p), atteint = p.cible != null && p.solde >= p.cible;
         const pct = p.cible > 0 ? ` (${Math.min(100, Math.floor(p.solde / p.cible * 100))} %)` : '';
@@ -117,7 +118,7 @@ const ecrans = {
         return `<article class="carte projet"><button class="ligne" data-act="projet" data-id="${h(p.id)}"><span class="entre"><strong>${h(p.emoji)} ${h(p.nom)}</strong><span class="num">${euroCourt(p.solde)}${p.cible != null ? ` sur ${euroCourt(p.cible)}` : ''}</span></span></button>
           ${p.cible > 0 ? jauge(p.solde, p.cible, false, p.couleur) : ''}
           <p class="doux">${h(majuscule(infos))}${pct}. ${atteint ? 'Objectif atteint.' : p.cible == null ? '' : fin ? `Prêt en ${h(M.libelleMois(fin))} à ce rythme.` : 'Ajoute une date ou un versement mensuel pour estimer la fin.'}</p>
-          ${atteint ? '' : `<p class="doux">${verse ? `${euroCourt(verse)} versés ce mois-ci. ` : ''}${aVerser ? `Reste ${euroCourt(aVerser)} à verser ce mois-ci.` : ''}</p>`}
+          ${atteint ? '' : `<p class="doux">${verse ? `${euroCourt(verse)} versés ${quand}. ` : ''}${aVerser ? `Reste ${euroCourt(aVerser)} à verser ${quand}.` : ''}</p>`}
           <div class="rangee"><button class="fort" data-act="verser" data-id="${h(p.id)}">Verser</button><button data-act="retirer" data-id="${h(p.id)}"${p.solde ? '' : ' disabled'}>Retirer</button><button data-act="projet" data-id="${h(p.id)}">Modifier</button></div></article>`;
       }).join('')}
       <div class="rangee"><button class="fort" data-act="projet">Créer un projet</button></div>
@@ -204,7 +205,7 @@ const blocs = {
     return `<section class="reste"><p class="doux">Reste à vivre en ${h(M.libelleMois(b.mois))}</p>
       <strong class="${b.reste < 0 ? 'alerte' : ''}">${euro(b.reste)}</strong>
       <p class="doux">${b.reste > 0 ? `soit ${euro(b.parJour)} par jour jusqu'à la fin du mois` : 'Le budget du mois est utilisé.'}</p>
-      <div class="rangee"><button class="fort" data-act="depense">Ajouter une dépense</button><button data-act="salaire" data-id="${b.mois}">Mon salaire</button></div></section>`;
+      <div class="rangee"><button class="fort" data-act="depense">Ajouter une dépense</button><button data-act="salaire" data-id="${M.moisEpargne(etat, aujourdhui())}">Mon salaire</button></div></section>`;
   } },
   afaire: { nom: 'À faire', rendu: () => `<h2>À faire</h2>${recos.length ? carteConseil(recos[0]) : '<p class="carte">Rien à faire pour le moment.</p>'}
     ${recos.length > 1 ? `<details><summary>${recos.length === 2 ? 'Voir l\'autre' : `Voir les ${recos.length - 1} autres`}</summary>${recos.slice(1).map(carteConseil).join('')}</details>` : ''}` },
@@ -215,16 +216,16 @@ const blocs = {
   } },
   projets: { nom: 'Mes projets', rendu: () => `<h2>Mes projets</h2>${etat.projets.length ? `<ul class="liste">${etat.projets.map(p => `<li><button class="ligne" data-act="onglet" data-id="projets"><span class="entre"><span>${h(p.emoji)} ${h(p.nom)}</span><span class="num">${euroCourt(p.solde)}${p.cible != null ? ` sur ${euroCourt(p.cible)}` : ''}</span></span>${p.cible > 0 ? jauge(p.solde, p.cible, false, p.couleur) : ''}</button></li>`).join('')}</ul>` : '<div class="carte"><p>Voyage, voiture, cadeaux… crée une cagnotte par projet.</p><div class="rangee"><button data-act="projet">Créer un projet</button></div></div>'}` },
   placement: { nom: 'Où placer mon argent ce mois-ci', rendu() {
-    const j = aujourdhui(), mois = M.moisDe(j), m = M.simuler(etat, params, { jour: j, mois: 1 })[0];
+    const j = aujourdhui(), mois = M.moisEpargne(etat, j), m = M.simuler(etat, params, { jour: j, mois: 1 })[0];
     const projets = M.projetsDuMois(etat, mois).filter(x => x.prevu > 0 || x.verse > 0);
-    const primes = M.ponctuelsDuMois(etat, mois);
+    const primes = M.primesDuMois(etat, mois);
     const POURQUOI = { 'précaution': 'précaution, à compléter en premier', 'lancer les 8 ans': 'pour démarrer le délai fiscal de 8 ans', projets: 'réserve générale pour tes projets', 'long terme': 'long terme, la valeur peut baisser' };
     const ligne = (nom, detail, montant) => `<li><div class="entre"><span>${h(nom)}</span><strong class="num">${montant}</strong></div><span class="doux">${h(detail)}</span></li>`;
     const lignes = [...m.lignes.map(l => ligne(TYPES[l.type].nom, [POURQUOI[l.motif], l.type === 'pea' && M.texteEtf(etat, l.montant, j)].filter(Boolean).join('. '), euroCourt(l.montant))),
       ...projets.map(x => ligne(`${x.projet.emoji} ${x.projet.nom}`, x.aVerser ? M.supportProjet(etat, params, x.projet, j) : 'projet, versement du mois fait', euroCourt(x.aVerser || x.verse) + (x.aVerser ? '' : ' ✓'))),
-      ...(m.dejaVerse ? [ligne('Épargne déjà versée', 'notée ce mois-ci', `${euroCourt(m.dejaVerse)} ✓`)] : [])];
+      ...(m.dejaVerse ? [ligne('Épargne déjà versée', 'déjà notée dans l\'app', `${euroCourt(m.dejaVerse)} ✓`)] : [])];
     return `<h2>Où placer mon argent en ${h(M.libelleMois(mois))}</h2>${lignes.length ? `<ul class="liste">${lignes.join('')}</ul>` : '<p class="carte">Indique une épargne mensuelle dans les Réglages, ou crée un projet, pour savoir où placer ton argent.</p>'}
-      ${etat.etf && !m.lignes.some(l => l.type === 'pea') ? `<p class="doux" style="margin-top:8px">${h(etat.etf.nom)} : rien à acheter ce mois-ci d'après ton plan.</p>` : ''}
+      ${etat.etf && !m.lignes.some(l => l.type === 'pea') ? `<p class="doux" style="margin-top:8px">${h(etat.etf.nom)} : rien à acheter pour le moment d'après ton plan.</p>` : ''}
       <button class="lien" data-act="etf">${etat.etf ? 'Mon ETF et son prix' : 'Choisir mon ETF'}</button>
       <div class="carte" style="margin-top:10px"><h3>À savoir ce mois-ci</h3><ul class="reperes">${[...primes.map(p => `${p.libelle} de ${euroCourt(p.montant)} : comprise dans la répartition ci-dessus.`), ...M.reperesDuMois(j)].map(t => `<li>${h(t)}</li>`).join('')}</ul></div>`;
   } },
@@ -330,16 +331,16 @@ function feuilleFaire(r) {
 }
 function feuilleSalaire(mois) {
   const s = etat.revenus.salaires[mois], ep = etat.budget.epargnesMois[mois];
-  feuille(majuscule(M.libelleMois(mois)), champ('salaire', 'Salaire net reçu', s, { montant: true, indice: euroCourt(etat.revenus.netMensuel) })
-    + champ('epargne', 'Épargne visée ce mois-ci (facultatif)', ep, { montant: true, indice: euroCourt(etat.budget.epargneVisee) })
+  feuille(majuscule(M.libelleMois(mois)), (etat.revenus.paieFin ? `<p style="margin-bottom:14px">Note ici la paie reçue fin ${h(M.libelleMois(M.moisPlus(mois, -1)))} : elle finance ${h(M.libelleMois(mois))}.</p>` : '') + champ('salaire', 'Salaire net reçu', s, { montant: true, indice: euroCourt(etat.revenus.netMensuel) })
+    + champ('epargne', 'Épargne visée pour ce mois (facultatif)', ep, { montant: true, indice: euroCourt(etat.budget.epargneVisee) })
     + '<p class="doux" style="margin-bottom:14px">Un champ vide garde ton montant habituel. Une prime versée à part se note dans les Réglages.</p>', 'Enregistrer',
-    v => modifier(e => { poser(e.revenus.salaires, mois, v.salaire); poser(e.budget.epargnesMois, mois, v.epargne); }, 'Mois enregistré'));
+    v => modifier(e => { poser(e.revenus.salaires, mois, v.salaire); poser(e.budget.epargnesMois, mois, v.epargne); e.recos[`salaire-${mois}`] = { statut: 'fait', date: aujourdhui() }; }, 'Mois enregistré'));
 }
 const poser = (objet, cle, valeur) => { if (valeur == null) delete objet[cle]; else objet[cle] = valeur; };
 function feuilleSalaires(annee = (moisVu ?? aujourdhui()).slice(0, 4)) {
   const a = Number(annee), mois = Array.from({ length: 12 }, (_, i) => M.moisPlus(`${a}-01`, i));
   feuille(`Salaires ${a}`, `<div class="rangee" style="margin:0 0 14px"><button type="button" data-act="salaires" data-id="${a - 1}">${a - 1}</button><button type="button" data-act="salaires" data-id="${a + 1}">${a + 1}</button></div>
-    <p class="doux" style="margin-bottom:14px">Enregistre avant de changer d'année. Un mois vide utilise ton net habituel de ${euroCourt(etat.revenus.netMensuel)}.</p><div class="duo">${mois.map(m => champ(m, majuscule(moisCourt(m)), etat.revenus.salaires[m], { montant: true })).join('')}</div>`, 'Enregistrer',
+    <p class="doux" style="margin-bottom:14px">${etat.revenus.paieFin ? 'Chaque case est le mois financé : la paie de fin décembre va dans janvier. ' : ''}Enregistre avant de changer d'année. Un mois vide utilise ton net habituel de ${euroCourt(etat.revenus.netMensuel)}.</p><div class="duo">${mois.map(m => champ(m, majuscule(moisCourt(m)), etat.revenus.salaires[m], { montant: true })).join('')}</div>`, 'Enregistrer',
     v => modifier(e => { for (const m of mois) poser(e.revenus.salaires, m, v[m]); }, 'Salaires enregistrés'));
 }
 function feuilleProjet(id) {
@@ -358,7 +359,7 @@ function feuilleProjet(id) {
 }
 function feuilleMouvement(id, sens) {
   const p = etat.projets.find(x => x.id === id), c = M.compteDuProjet(etat, p), retrait = sens < 0;
-  const reste = M.projetsDuMois(etat, M.moisDe(aujourdhui())).find(x => x.projet.id === id).aVerser;
+  const reste = M.projetsDuMois(etat, M.moisEpargne(etat, aujourdhui())).find(x => x.projet.id === id).aVerser;
   feuille(`${retrait ? 'Retirer de' : 'Verser dans'} « ${p.nom} »`, `<p style="margin-bottom:14px">${retrait ? `Pour payer une dépense du projet : elle ne touche pas ton reste à vivre. ${euroCourt(p.solde)} disponibles.` : 'Fais d\'abord le virement dans l\'appli de ta banque, puis note ici le montant réel.'}${c ? ` Le solde de ${h(c.nom)} sera mis à jour.` : ''}</p>
     ${champ('montant', 'Montant', retrait ? null : reste || null, { montant: true, requis: true })}`, retrait ? 'Retirer' : 'Verser',
     v => {
@@ -401,9 +402,9 @@ function feuilleReporter(r) {
 }
 function feuilleReglages() {
   const e = etat, m = { montant: true };
-  feuille('Réglages', `<h3>Revenus et épargne</h3><br>${champ('netMensuel', 'Net payé par mois, d\'habitude', e.revenus.netMensuel, m)}${champ('epargneVisee', 'Épargne visée par mois', e.budget.epargneVisee, m)}
+  feuille('Réglages', `<h3>Revenus et épargne</h3><br>${champ('netMensuel', 'Net payé par mois, d\'habitude', e.revenus.netMensuel, m)}<label class="case">Je suis payé en fin de mois<input type="checkbox" name="paieFin"${e.revenus.paieFin ? ' checked' : ''}></label>${champ('jourPaie', 'Jour de paie, si tu as coché la case', e.revenus.jourPaie, m)}<p class="doux" style="margin:-6px 0 14px">À partir de ce jour, ta paie, tes virements et tes projets comptent pour le mois suivant.</p>${champ('epargneVisee', 'Épargne visée par mois', e.budget.epargneVisee, m)}
     ${champ('loyerNet', 'Loyer net de charges et de prêt, par mois', e.revenus.loyerNet, m)}
-    <h3>Foyer fiscal</h3><br><div class="duo">${champ('parts', 'Parts', e.profil.parts, m)}${champ('rfr', 'Revenu fiscal de réf.', e.profil.rfr, m)}</div>${champ('revenuImposable', 'Revenu net imposable du foyer', e.profil.revenuImposable, m)}
+    <h3>Foyer fiscal (facultatif)</h3><p class="doux" style="margin:6px 0 14px">À recopier de ton avis d'impôt. Les parts et le revenu fiscal de référence disent si tu as droit au LEP. Le revenu net imposable dit si un PER peut réduire ton impôt.</p><div class="duo">${champ('parts', 'Parts', e.profil.parts, m)}${champ('rfr', 'Revenu fiscal de réf.', e.profil.rfr, m)}</div>${champ('revenuImposable', 'Revenu net imposable du foyer', e.profil.revenuImposable, m)}
     <h3>Règles</h3><br><div class="duo">${champ('precaution', 'Précaution', e.regles.precaution, m)}${champ('projets', 'Projets et vacances', e.regles.projets, m)}</div>${champ('amorceAV', 'Ouverture de l\'assurance-vie', e.regles.amorceAV, m)}
     <h3>Projections</h3><br><div class="duo">${champ('hausse', 'Hausse épargne, %', e.projection.hausse, m)}${champ('inflation', 'Inflation, %', e.projection.inflation, m)}</div>
     <h3>Primes et 13e mois</h3><ul class="liste" style="margin:10px 0">${e.revenus.ponctuels.map(p => `<li><button type="button" class="ligne" data-act="ponctuel" data-id="${h(p.id)}"><span class="entre"><span>${h(p.libelle)}</span><span class="num">${euroCourt(p.montant)}</span></span><span class="doux">${h(M.libelleMois(p.mois))}${p.annuel ? ', puis chaque année' : ''}</span></button></li>`).join('') || '<li class="doux">Aucune prime.</li>'}</ul>
@@ -412,9 +413,10 @@ function feuilleReglages() {
     <p class="doux" style="margin-top:12px">Tes données ne sont que sur cet appareil. Exporte une sauvegarde de temps en temps.</p>`, 'Enregistrer',
     v => {
       if (!v.parts || v.parts < 1) throw new Error('Il faut au moins 1 part.');
+      if (v.paieFin && !(Number.isInteger(v.jourPaie) && v.jourPaie >= 15 && v.jourPaie <= 31)) throw new Error('Le jour de paie doit être entre 15 et 31.');
       modifier(x => {
         const n = k => v[k] ?? 0;
-        Object.assign(x.revenus, { netMensuel: n('netMensuel'), loyerNet: n('loyerNet') });
+        Object.assign(x.revenus, { netMensuel: n('netMensuel'), loyerNet: n('loyerNet'), paieFin: !!v.paieFin, jourPaie: v.paieFin ? v.jourPaie : x.revenus.jourPaie });
         x.budget.epargneVisee = n('epargneVisee');
         Object.assign(x.profil, { parts: v.parts, rfr: v.rfr, revenuImposable: v.revenuImposable });
         if (n('precaution') !== x.regles.precaution) x.regles.precautionAtteinte = false;
