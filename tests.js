@@ -169,6 +169,78 @@ test('fichier sans colonnes reconnues : erreur claire', () => {
   let m; try { M.lireReleve('a;b\n1;2', camille()); } catch (e) { m = e.message; } vrai(/introuvables/.test(m));
 });
 
+// Salaires du mois
+test('le salaire saisi remplace le net habituel, ce mois seulement', () => {
+  const e = camille(e => { e.revenus.salaires['2027-03'] = 2700; });
+  egal([M.budgetDuMois(e, JOUR).reste, M.budgetDuMois(e, '2027-04-10').reste], [950, 750]);
+});
+test('salaire plus élevé : le surplus est proposé à l\'épargne, reste à vivre inchangé', () => {
+  const e = camille(e => { e.revenus.salaires['2027-03'] = 2700; }), r = trouve(e, 'ecart-');
+  egal(r.montant, 900);
+  const s = M.appliquer(e, r, JOUR, 900, 'x');
+  egal([M.budgetDuMois(s, JOUR).reste, trouve(s, 'versement-').montant, M.prevuDuMois(s, '2027-04')], [750, 900, 700]); vrai(!trouve(s, 'ecart-'));
+});
+test('salaire plus bas : épargne réduite, jamais négative', () => egal([2300, 1000].map(n => trouve(camille(e => { e.revenus.salaires['2027-03'] = n; }), 'ecart-').montant), [500, 0]));
+test('rappel de saisie seulement si les salaires sont déjà utilisés', () => {
+  vrai(!trouve(camille(), 'salaire-')); vrai(trouve(camille(e => { e.revenus.salaires['2027-02'] = 2500; }), 'salaire-'));
+});
+
+// Projets
+const voyage = (o = {}) => e => e.projets.push({ id: 'v', nom: 'Voyage', cible: 1200, solde: 0, mensuel: null, echeance: '2027-07', compte: null, ...o });
+test('versement calculé d\'après la date', () => egal(M.projetsDuMois(camille(voyage()), '2027-03')[0].prevu, 300));
+test('le versement calculé atteint exactement la cible', () => {
+  const e = camille(voyage({ cible: 1000, echeance: '2027-06' }));
+  egal(M.calendrierProjets(e, JOUR, 4).map(m => m.lignes[0].montant), [333.34, 333.33, 333.33, 0]); egal(M.dateProjet(e, e.projets[0], JOUR), '2027-05');
+});
+test('un projet réduit le reste à vivre, une seule fois', () => {
+  const e = camille(voyage()); egal(M.budgetDuMois(e, JOUR).reste, 450);
+  const s = M.appliquer(e, trouve(e, 'projet-2027'), JOUR, 300, 'x');
+  egal([M.budgetDuMois(s, JOUR).reste, s.projets[0].solde], [450, 300]); vrai(!trouve(s, 'projet-2027'));
+});
+test('versement partiel : le solde du projet reste proposé', () => {
+  const e = camille(voyage()); egal(trouve(M.appliquer(e, trouve(e, 'projet-2027'), JOUR, 100, 'x'), 'projet-2027').montant, 200);
+});
+test('projet à part : compté dans le patrimoine, pas dans l\'épargne du plan', () => {
+  const e = camille(voyage()), s = M.mouvementProjet(e, 'v', 300, JOUR, 'x');
+  egal([M.patrimoine(s) - M.patrimoine(e), M.versementsDuMois(s, '2027-03'), trouve(s, 'versement-').montant], [300, 0, 700]);
+});
+test('projet sur le LDDS : pas compté deux fois, ni dans la précaution', () => {
+  const e = camille(e => { voyage({ compte: 'l', solde: 500 })(e); e.comptes[0].solde = 8200; });
+  egal([M.patrimoine(e), M.soldeLibre(e, 'ldds'), trouve(e, 'versement-').montant], [8300, 7700, 300]);
+  const s = M.mouvementProjet(e, 'v', 200, JOUR, 'x'); egal([M.soldeDe(s, 'ldds'), M.soldeLibre(s, 'ldds')], [8400, 7700]);
+});
+test('dépenser un projet : le compte lié baisse, la précaution et le reste à vivre non', () => {
+  const e = camille(e => { voyage({ compte: 'l', solde: 500 })(e); e.comptes[0].solde = 8500; }), s = M.mouvementProjet(e, 'v', -500, JOUR, 'x');
+  egal([M.soldeDe(s, 'ldds'), M.soldeLibre(s, 'ldds'), M.budgetDuMois(s, JOUR, { passe: true }).reste], [8000, 8000, 750]);
+  let ko = false; try { M.mouvementProjet(s, 'v', -1, JOUR); } catch { ko = true; } vrai(ko);
+});
+test('versement trop faible signalé, objectif atteint aussi', () => {
+  vrai(trouve(camille(voyage({ mensuel: 100 })), 'projet-rythme-')); vrai(!trouve(camille(voyage({ mensuel: 300 })), 'projet-rythme-'));
+  vrai(trouve(camille(voyage({ solde: 1200 })), 'projet-atteint-'));
+});
+test('compte lié supprimé : l\'argent du projet est à part', () => egal(M.patrimoine(camille(voyage({ compte: 'inconnu', solde: 50 }))), 150));
+test('compte trop bas pour ses projets : signalé', () => vrai(trouve(camille(voyage({ compte: 'l', solde: 50 })), 'reserve-')));
+
+// Suivi et anciennes données
+test('suivi mensuel : revenus, dépenses, versements', () => {
+  const e = camille(e => { e.revenus.salaires['2027-02'] = 2600; e.depenses.push({ date: '2027-02-05', montant: 40, categorie: 'loisirs' }); e.mouvements.push({ date: '2027-02-05', montant: 700, nature: 'versement' }); });
+  egal(M.suivi(e, JOUR, 3), [{ mois: '2027-01', revenu: 0, depenses: 0, epargne: 0 }, { mois: '2027-02', revenu: 2600, depenses: 40, epargne: 700 }, { mois: '2027-03', revenu: 2500, depenses: 0, epargne: 0 }]);
+});
+test('évolution : un mois sans photo garde la valeur précédente', () => {
+  const e = camille(e => { e.historique = { '2027-01': { total: 10, projets: 0 }, '2027-03': { total: 30, projets: 5 } }; });
+  egal(M.evolution(e, JOUR, 12).map(x => x.total), [10, 10, 30]);
+});
+test('la répartition retrouve le patrimoine', () => {
+  const e = camille(e => { voyage({ compte: 'l', solde: 500 })(e); e.comptes[0].solde = 900; });
+  egal(M.arrondi(M.repartitionPatrimoine(e).reduce((t, x) => t + x.montant, 0)), M.patrimoine(e));
+});
+test('données d\'avant les projets : mêmes calculs', () => {
+  const e = camille(), v = camille();
+  delete v.projets; delete v.historique; delete v.apparence; delete v.revenus.salaires; delete v.budget.epargnesMois;
+  egal([M.budgetDuMois(v, JOUR), M.conseiller(v, P, JOUR), M.patrimoine(v), M.simuler(v, P, { jour: JOUR, mois: 24 })], [M.budgetDuMois(e, JOUR), M.conseiller(e, P, JOUR), M.patrimoine(e), M.simuler(e, P, { jour: JOUR, mois: 24 })]);
+});
+test('chaque mois a ses repères', () => { for (let m = 1; m <= 12; m++) vrai(M.reperesDuMois(`2027-${String(m).padStart(2, '0')}-10`).length >= 1); });
+
 const ko = resultats.filter(r => !r.ok);
 document.getElementById('sortie').textContent =
   `${resultats.length - ko.length} réussis, ${ko.length} en échec\n\n` + [...ko, ...resultats.filter(r => r.ok)].map(r => `${r.ok ? 'OK ' : 'KO '} ${r.nom}${r.erreur ? ' : ' + r.erreur : ''}`).join('\n');

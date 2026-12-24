@@ -11,6 +11,11 @@
     --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05; --grille: #303030; --axe: #474747;
   }
 }
+html[data-accent=bleu] { --accent: #1d4f91; } html[data-accent=violet] { --accent: #5b3a9e; } html[data-accent=terre] { --accent: #8a3f12; } html[data-accent=rose] { --accent: #9c2459; }
+@media (prefers-color-scheme: dark) {
+  html[data-accent=bleu] { --accent: #8ab4f8; } html[data-accent=violet] { --accent: #c3a6ff; } html[data-accent=terre] { --accent: #f0a878; } html[data-accent=rose] { --accent: #f59bbd; }
+  html[data-accent]:not([data-accent=vert]) { --sur-accent: #101311; }
+}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--fond); color: var(--encre); font: 1.0625rem/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -43,6 +48,22 @@ svg.ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-wi
 .jauge { height: 8px; border-radius: 4px; background: var(--creux); overflow: hidden; margin: 10px 0 8px; }
 .jauge i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .jauge.plein i { background: var(--alerte); }
+.total { font-size: 2rem; font-weight: 700; letter-spacing: -.03em; }
+.projet { margin-top: 10px; }
+.mois { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.mois button { font-size: 1.5rem; line-height: 1; }
+.segments { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--creux); border-radius: 12px; }
+.segments button { flex: 1; background: none; border-radius: 9px; }
+.segments button[aria-pressed=true] { background: var(--carte); color: var(--accent); }
+.parts { display: flex; gap: 2px; height: 8px; margin: 12px 0 8px; }
+.parts i { border-radius: 4px; min-width: 4px; }
+.barre + .barre { margin-top: 12px; }
+.barre .entre > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.barre > i { display: block; height: 10px; margin-top: 4px; border-radius: 0 4px 4px 0; }
+.reperes { margin: 8px 0 0; padding-left: 20px; }
+.reperes li + li { margin-top: 6px; }
+.ordre > li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.ordre label.case { flex: 1; justify-content: flex-start; margin: 0; min-height: 44px; }
 .entre { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .conseil h3 { font-size: 1.15rem; line-height: 1.25; margin-bottom: 6px; }
 .conseil.urgent h3 { color: var(--alerte); }
@@ -50,12 +71,13 @@ svg.ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-wi
 .liste { background: var(--carte); border-radius: 16px; padding: 0 16px; list-style: none; margin: 0; }
 .liste > li { padding: 13px 0; border-top: 1px solid var(--trait); }
 .liste > li:first-child { border-top: 0; }
-.liste button.ligne { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: pointer; min-height: 24px; }
-.liste button.ligne:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+button:disabled { opacity: .35; cursor: default; }
+.liste button.ligne, .projet button.ligne { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: pointer; min-height: 24px; }
+.liste button.ligne:focus-visible, .projet button.ligne:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
 .liste .entre > :first-child { min-width: 0; overflow-wrap: anywhere; }
 
-nav { position: fixed; inset: auto 0 0; display: flex; justify-content: center; background: var(--carte); border-top: 1px solid var(--trait); padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); z-index: 2; }
-nav button { flex: 1; max-width: 124px; background: none; color: var(--encre2); font-size: 11px; font-weight: 500; padding: 4px 0; display: grid; justify-items: center; gap: 2px; min-width: 0; }
+nav { position: fixed; inset: auto 0 0; display: flex; justify-content: center; background: var(--carte); border-top: 1px solid var(--trait); padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px); z-index: 2; }
+nav button { flex: 1; max-width: 124px; background: none; color: var(--encre2); font-size: 11px; font-weight: 500; padding: 4px 0; display: grid; justify-items: center; gap: 2px; min-width: 0; white-space: nowrap; }
 nav button[aria-current] { color: var(--accent); font-weight: 700; }
 
 dialog { border: 0; padding: 0; color: var(--encre); background: var(--fond); width: 100%; max-width: 620px; max-height: 92dvh; margin: auto auto 0; border-radius: 20px 20px 0 0; overflow-y: auto; }

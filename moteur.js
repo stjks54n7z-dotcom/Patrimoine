@@ -42,14 +42,15 @@ export function etatVide() {
   return {
     version: 1,
     profil: { parts: 1, rfr: null, revenuImposable: null },
-    revenus: { netMensuel: 0, loyerNet: 0, tauxPas: 0, ponctuels: [] },
-    budget: { epargneVisee: 0, categories: [
+    revenus: { netMensuel: 0, loyerNet: 0, tauxPas: 0, ponctuels: [], salaires: {} },
+    budget: { epargneVisee: 0, epargnesMois: {}, categories: [
       { id: 'fixes', nom: 'Charges fixes', montant: 0, type: 'fixe' },
       { id: 'abonnements', nom: 'Abonnements', montant: 0, type: 'fixe' },
       { id: 'nourriture', nom: 'Nourriture', montant: 0, type: 'variable' },
       { id: 'loisirs', nom: 'Loisirs', montant: 0, type: 'loisirs' },
     ] },
-    comptes: [], depenses: [], mouvements: [], prevus: {}, recos: {}, parametres: {},
+    comptes: [], depenses: [], mouvements: [], prevus: {}, recos: {}, parametres: {}, projets: [], historique: {},
+    apparence: { couleur: 'vert', ordre: [], masques: [] },
     regles: { precaution: 8000, precautionAtteinte: false, amorceAV: 500, projets: 0 },
     projection: { hausse: 2, inflation: 2, frais: 0.2, annees: 30, reel: false, avecHausse: false },
   };
@@ -61,19 +62,101 @@ export const param = (etat, params, cle) => etat.parametres?.[cle]?.valeur ?? pa
 const comptesDe = (etat, type) => etat.comptes.filter(c => c.type === type);
 export const soldeDe = (etat, type) => somme(comptesDe(etat, type), c => c.solde);
 export const versementsDe = (etat, type) => somme(comptesDe(etat, type), c => c.versements ?? c.solde);
-export const patrimoine = etat => somme(etat.comptes, c => c.solde);
+
+// ---------- Projets : cagnottes séparées ----------
+// Un projet lié à un compte est une part de son solde ; sinon son argent est « à part » et s'ajoute au patrimoine.
+const projetsDe = etat => etat.projets ?? [];
+export const compteDuProjet = (etat, p) => etat.comptes.find(c => c.id === p.compte) ?? null;
+/** Argent réservé aux projets sur les comptes d'un type donné. */
+export const reserveDe = (etat, type) => somme(projetsDe(etat).filter(p => compteDuProjet(etat, p)?.type === type), p => p.solde);
+/** Solde d'un type de compte, sans l'argent des projets. */
+export const soldeLibre = (etat, type) => arrondi(Math.max(0, soldeDe(etat, type) - reserveDe(etat, type)));
+export const totalProjets = etat => somme(projetsDe(etat), p => p.solde);
+export const patrimoine = etat => arrondi(somme(etat.comptes, c => c.solde) + somme(projetsDe(etat).filter(p => !compteDuProjet(etat, p)), p => p.solde));
+
+const ecartMois = (a, b) => { const n = m => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)); return n(b) - n(a); };
+export const verseProjet = (etat, id, mois) =>
+  somme(etat.mouvements.filter(m => m.nature === 'projet' && m.projet === id && moisDe(m.date) === mois), m => m.montant);
+
+/** Versement prévu un mois donné, selon l'argent déjà là au début de ce mois. */
+function versementProjet(p, solde, mois) {
+  const manque = p.cible == null ? Infinity : arrondi(Math.max(0, p.cible - solde));
+  if (p.mensuel != null) return Math.min(p.mensuel, manque);
+  if (p.cible == null || !p.echeance || p.echeance < mois) return 0;
+  return Math.min(manque, Math.ceil(manque / Math.max(1, ecartMois(mois, p.echeance)) * 100 - 1e-6) / 100);
+}
+/** Pour chaque projet : versement prévu, déjà versé et reste à verser ce mois-ci. */
+export function projetsDuMois(etat, mois) {
+  return projetsDe(etat).map(p => {
+    const verse = verseProjet(etat, p.id, mois);
+    const prevu = versementProjet(p, arrondi(p.solde - verse), mois);
+    return { projet: p, prevu, verse, aVerser: arrondi(Math.max(0, prevu - verse)) };
+  });
+}
+/** Versements des projets sur les prochains mois ; le premier est ce qu'il reste à verser ce mois-ci. */
+export function calendrierProjets(etat, jour, nb) {
+  const depart = moisDe(jour), premiers = projetsDuMois(etat, depart);
+  const s = premiers.map(x => ({ ...x, solde: x.projet.solde }));
+  return Array.from({ length: nb }, (_, i) => {
+    const mois = moisPlus(depart, i);
+    const lignes = s.map(x => {
+      const montant = i === 0 ? x.aVerser : versementProjet(x.projet, x.solde, mois);
+      x.solde = arrondi(x.solde + montant);
+      return { id: x.projet.id, nom: x.projet.nom, montant, solde: x.solde };
+    });
+    return { mois, lignes };
+  });
+}
+/** Mois où la cible est atteinte, le mois en cours si elle l'est déjà, ou null. */
+export function dateProjet(etat, p, jour) {
+  if (p.cible == null) return null;
+  if (p.solde >= p.cible) return moisDe(jour);
+  return calendrierProjets({ ...etat, projets: [p] }, jour, 600).find(m => m.lignes[0].solde >= p.cible)?.mois ?? null;
+}
+/** Montant à prévoir chaque mois pour être prêt au mois de l'échéance. */
+export function mensuelConseille(etat, p, jour) {
+  const mois = moisDe(jour);
+  if (p.cible == null || !p.echeance || p.echeance < mois) return null;
+  return versementProjet({ ...p, mensuel: null }, arrondi(p.solde - verseProjet(etat, p.id, mois)), mois);
+}
+/** Type de placement adapté au délai du projet. */
+export function supportProjet(etat, params, p, jour) {
+  const ans = p.echeance ? ecartMois(moisDe(jour), p.echeance) / 12 : 0;
+  if (ans > 8) return 'Projet à plus de 8 ans : une partie peut aller sur une assurance-vie ou un PEA. En bourse, la valeur peut baisser fortement, rien n\'est garanti.';
+  if (ans > 3) return 'Projet à plus de 3 ans : un livret, ou un fonds en euros d\'assurance-vie si tes livrets sont pleins. Évite la bourse pour cette somme.';
+  const libre = ['livretA', 'ldds'].find(t => soldeDe(etat, t) < param(etat, params, TYPES[t].plafond));
+  return libre ? `${p.echeance ? 'Projet proche' : 'Projet sans date'} : garde l'argent disponible sur le ${TYPES[libre].nom}, pas en bourse.`
+    : 'Projet proche et livrets pleins : garde l\'argent disponible, par exemple sur un fonds en euros, pas en bourse.';
+}
+/** Verse dans un projet, ou en retire si le montant est négatif. Le compte lié suit. */
+export function mouvementProjet(etat, id, montant, jour, mvt = `m${Date.now()}`) {
+  const e = structuredClone(etat), p = e.projets.find(x => x.id === id);
+  if (montant < 0 && -montant > p.solde) throw new Error('Ce montant dépasse l\'argent du projet.');
+  p.solde = arrondi(p.solde + montant);
+  const c = compteDuProjet(e, p);
+  if (c) {
+    c.versements = arrondi(Math.max(0, (c.versements ?? c.solde) + montant));
+    c.solde = arrondi(Math.max(0, c.solde + montant));
+  }
+  e.mouvements.push({ id: mvt, date: jour, compte: c?.type ?? null, projet: id, montant: Math.abs(montant), nature: montant < 0 ? 'retraitProjet' : 'projet' });
+  return majPrecaution(e);
+}
 
 // ---------- Revenus et budget ----------
 export const ponctuelsDuMois = (etat, mois) => etat.revenus.ponctuels.filter(p =>
   p.annuel ? p.mois.slice(5) === mois.slice(5) && p.mois <= mois : p.mois === mois);
-export const revenuCourant = etat => arrondi(etat.revenus.netMensuel + (etat.revenus.loyerNet || 0));
+/** Salaire saisi pour ce mois, sinon le net habituel ; plus le loyer. */
+export const revenuCourant = (etat, mois) => arrondi((etat.revenus.salaires?.[mois] ?? etat.revenus.netMensuel) + (etat.revenus.loyerNet || 0));
+/** Épargne visée pour ce mois : montant propre au mois s'il existe, sinon l'habituel. */
+export const epargneDuMois = (etat, mois) => etat.budget.epargnesMois?.[mois] ?? etat.budget.epargneVisee;
 
 /**
- * Reste à vivre : revenu courant − épargne prévue − charges fixes − dépenses saisies.
+ * Reste à vivre : revenu du mois − épargne prévue − projets − charges fixes − dépenses saisies.
  * Les charges fixes comptent pour leur budget même non saisies, ou pour le réel s'il est plus élevé.
  * Les primes n'y entrent pas : elles suivent le plan d'épargne.
+ * `passe` : mois terminé, seuls les versements réellement faits aux projets comptent.
  */
-export function budgetDuMois(etat, jour) {
+export function budgetDuMois(etat, jour, { passe = false } = {}) {
   const mois = moisDe(jour);
   const dep = etat.depenses.filter(d => moisDe(d.date) === mois);
   const categories = etat.budget.categories.map(c => {
@@ -83,12 +166,14 @@ export function budgetDuMois(etat, jour) {
   const fixes = categories.filter(c => c.type === 'fixe');
   const variables = categories.filter(c => c.type !== 'fixe');
   const engage = somme(fixes, c => Math.max(c.montant, c.depense));
-  const disponible = arrondi(revenuCourant(etat) - etat.budget.epargneVisee - engage);
+  const projets = somme(projetsDuMois(etat, mois), x => passe ? x.verse : Math.max(x.prevu, x.verse));
+  const revenu = revenuCourant(etat, mois), epargne = epargneDuMois(etat, mois);
+  const disponible = arrondi(revenu - epargne - projets - engage);
   const depenseVariable = somme(variables, c => c.depense);
   const joursRestants = joursDansMois(mois) - Number(jour.slice(8)) + 1;
   const reste = arrondi(disponible - depenseVariable);
   return {
-    mois, categories, engage, disponible, depenseVariable, reste, joursRestants,
+    mois, categories, revenu, epargne, projets, engage, disponible, depenseVariable, reste, joursRestants,
     budgetVariable: somme(variables, c => c.montant),
     parJour: arrondi(Math.max(0, reste) / joursRestants),
     nbSaisies: dep.length,
@@ -137,11 +222,12 @@ function repartir(montant, s, etat, params) {
     s.verse[type] = arrondi((s.verse[type] || 0) + m);
     reste = arrondi(reste - m);
   };
+  const libre = type => Math.max(0, s.solde[type] - s.reserve[type]);
   const place = type => param(etat, params, TYPES[type].plafond) - s.solde[type];
   const etapes = {
-    precaution: () => verser('ldds', 'précaution', Math.min(r.precaution - s.solde.ldds, place('ldds'))),
+    precaution: () => verser('ldds', 'précaution', Math.min(r.precaution - libre('ldds'), place('ldds'))),
     amorceAV: () => verser('av', 'lancer les 8 ans', r.amorceAV - s.verse.av),
-    projets: () => verser('livretA', 'projets', Math.min(r.projets - s.solde.livretA, place('livretA'))),
+    projets: () => verser('livretA', 'projets', Math.min(r.projets - libre('livretA'), place('livretA'))),
     pea: () => verser('pea', 'long terme', param(etat, params, 'pea_plafond') - s.verse.pea),
     av: () => verser('av', 'long terme', Infinity),
   };
@@ -152,16 +238,18 @@ function repartir(montant, s, etat, params) {
 export const versementsDuMois = (etat, mois) =>
   somme(etat.mouvements.filter(m => m.nature === 'versement' && moisDe(m.date) === mois), m => m.montant);
 export const prevuDuMois = (etat, mois) =>
-  arrondi(etat.budget.epargneVisee + somme(ponctuelsDuMois(etat, mois), p => p.montant));
+  arrondi(epargneDuMois(etat, mois) + somme(ponctuelsDuMois(etat, mois), p => p.montant));
 
 /**
  * Simule mois par mois. `rendement` (% par an, frais déduits à part) ne touche que les placements ;
  * les livrets gardent leur taux actuel. Sans rendement, on obtient le plan de versements seul.
+ * L'argent des projets, destiné à être dépensé, est exclu de la précaution et du total.
  */
 export function simuler(etat, params, { jour, mois: nb, rendement = null, hausse = 0, frais = 0 }) {
   const depart = moisDe(jour);
-  const s = { solde: {}, verse: {} };
-  for (const t of Object.keys(TYPES)) { s.solde[t] = soldeDe(etat, t); s.verse[t] = versementsDe(etat, t); }
+  const s = { solde: {}, verse: {}, reserve: {} };
+  for (const t of Object.keys(TYPES)) { s.solde[t] = soldeDe(etat, t); s.verse[t] = versementsDe(etat, t); s.reserve[t] = reserveDe(etat, t); }
+  const reserve = somme(Object.values(s.reserve));
   const facteur = {};
   if (rendement !== null) for (const [t, d] of Object.entries(TYPES)) {
     const taux = d.groupe === 'livret' ? param(etat, params, d.taux) : rendement - frais;
@@ -178,12 +266,12 @@ export function simuler(etat, params, { jour, mois: nb, rendement = null, hausse
   for (let i = 0; i < nb; i++) {
     const m = moisPlus(depart, i);
     if (i > 0 && rendement !== null) for (const t in facteur) s.solde[t] = arrondi(s.solde[t] * facteur[t]);
-    const base = etat.budget.epargneVisee * Math.pow(1 + hausse / 100, Math.floor(i / 12));
+    const base = etat.budget.epargnesMois?.[m] ?? etat.budget.epargneVisee * Math.pow(1 + hausse / 100, Math.floor(i / 12));
     const prevu = arrondi(base + somme(ponctuelsDuMois(etat, m), p => p.montant));
     const dejaVerse = i === 0 ? versementsDuMois(etat, m) : 0;
     const lignes = repartir(Math.max(0, arrondi(prevu - dejaVerse)), s, etat, params);
     mois.push({ mois: m, prevu, dejaVerse, lignes, transfertLep: i === 0 ? transfertLep : 0,
-      precaution: s.solde.ldds, total: somme(Object.values(s.solde)) });
+      precaution: arrondi(Math.max(0, s.solde.ldds - s.reserve.ldds)), total: arrondi(Math.max(0, somme(Object.values(s.solde)) - reserve)) });
   }
   return mois;
 }
@@ -225,6 +313,46 @@ const REGLES = [
     if (manque(m1) > 0 && manque(m2) > 0) return { id: `retard-${mois}`, priorite: 1, titre: 'Épargne sous le plan depuis 2 mois',
       texte: `Il manque ${euro(manque(m1) + manque(m2))} sur les deux derniers mois. Revois l'épargne visée ou les loisirs.` };
   },
+  function salaire({ etat, mois }) {
+    const s = etat.revenus.salaires ?? {}, habituel = etat.revenus.netMensuel;
+    if (s[mois] == null) {
+      if (Object.keys(s).length) return { id: `salaire-${mois}`, priorite: 3, titre: `Saisis ton salaire de ${nomMois(mois)}`,
+        texte: `En attendant, le calcul utilise ton net habituel de ${euroCourt(habituel)}.`, action: { type: 'salaire', mois } };
+      return;
+    }
+    const ecart = arrondi(s[mois] - habituel);
+    if (habituel <= 0 || Math.abs(ecart) < 20 || etat.budget.epargnesMois?.[mois] != null) return;
+    const base = etat.budget.epargneVisee, montant = arrondi(Math.max(0, base + ecart));
+    if (montant === base) return;
+    return { id: `ecart-${mois}`, priorite: 2, montant, action: { type: 'epargneMois', mois },
+      titre: ecart > 0 ? `Salaire plus élevé : épargne ${euroCourt(ecart)} de plus` : `Salaire plus bas : épargne ${euroCourt(montant)} ce mois-ci`,
+      texte: `Ton salaire a ${ecart > 0 ? 'augmenté' : 'baissé'} de ${euroCourt(Math.abs(ecart))} par rapport à d'habitude. ${ecart > 0
+        ? `En passant l'épargne du mois de ${euroCourt(base)} à ${euroCourt(montant)}, ton reste à vivre ne change pas.`
+        : `Passer l'épargne du mois de ${euroCourt(base)} à ${euroCourt(montant)} ${base + ecart >= 0 ? 'garde ton reste à vivre habituel' : 'limite la baisse de ton reste à vivre'}.`} Tu peux choisir un autre montant.` };
+  },
+  function projets({ etat, params, jour, mois }) {
+    const complete = soldeLibre(etat, 'ldds') >= etat.regles.precaution;
+    return projetsDuMois(etat, mois).flatMap(({ projet: p, aVerser }) => {
+      if (p.cible != null && p.solde >= p.cible) return p.cible > 0 ? { id: `projet-atteint-${p.id}`, priorite: 4, titre: `${p.nom} : objectif atteint`,
+        texte: `${euroCourt(p.solde)} de côté. Tu peux garder cet argent pour le projet et répartir tes prochains versements ailleurs.` } : [];
+      const l = [];
+      if (p.echeance && p.echeance < mois && p.cible != null) l.push({ id: `projet-date-${p.id}-${p.echeance}`, priorite: 3, titre: `${p.nom} : la date est passée`,
+        texte: `Il manque ${euroCourt(p.cible - p.solde)}. Choisis une nouvelle date ou un autre montant.`, action: { type: 'modifierProjet', projet: p.id } });
+      const conseil = mensuelConseille(etat, p, jour);
+      if (p.mensuel != null && conseil > p.mensuel) l.push({ id: `projet-rythme-${mois}-${p.id}`, priorite: 3, titre: `${p.nom} : versement trop faible`,
+        texte: `Pour être prêt en ${nomMois(p.echeance)}, il faudrait ${euroCourt(conseil)} par mois au lieu de ${euroCourt(p.mensuel)}. Sinon, repousse la date ou baisse l'objectif.`, action: { type: 'modifierProjet', projet: p.id } });
+      if (aVerser > 0) l.push({ id: `projet-${mois}-${p.id}`, priorite: 3, titre: `Mets ${euroCourt(aVerser)} de côté pour ${p.nom}`, montant: aVerser,
+        texte: supportProjet(etat, params, p, jour) + (complete ? '' : ' Ta précaution n\'est pas encore complète : elle reste prioritaire si le mois est serré.'), action: { type: 'projet', projet: p.id } });
+      return l;
+    });
+  },
+  function reserveTropGrande({ etat }) {
+    return etat.comptes.flatMap(c => {
+      const reserve = somme(projetsDe(etat).filter(p => p.compte === c.id), p => p.solde);
+      return reserve > c.solde ? { id: `reserve-${c.id}-${reserve}-${c.solde}`, priorite: 2, titre: `${c.nom} : moins d'argent que prévu pour tes projets`,
+        texte: `Tes projets y réservent ${euroCourt(reserve)}, mais le solde est de ${euroCourt(c.solde)}. Mets à jour le compte ou les projets.`, action: { type: 'compte', id: c.id } } : [];
+    });
+  },
   function lepIneligible({ etat, params }) {
     const solde = soldeDe(etat, 'lep');
     if (solde <= 0 || eligibleLep(etat, params) !== false) return;
@@ -243,12 +371,12 @@ const REGLES = [
       const nom = TYPES[l.type].nom;
       let texte;
       if (l.motif === 'précaution') {
-        const manque = arrondi(cible - soldeDe(etat, 'ldds'));
+        const manque = arrondi(cible - soldeLibre(etat, 'ldds'));
         if (etat.regles.precautionAtteinte) {
           const duree = etat.budget.epargneVisee > 0 ? Math.ceil(manque / etat.budget.epargneVisee) : Infinity;
           texte = `Ta précaution a été entamée : il manque ${euroCourt(manque)}. Suspends le PEA et reconstitue-la` +
             (duree <= 6 ? ` en ${Math.max(3, duree)} mois au plus.` : ` ; pour y arriver en 6 mois, il faudrait ${euro(manque / 6)} par mois.`);
-        } else texte = `Précaution : ${euroCourt(soldeDe(etat, 'ldds'))} sur ${euroCourt(cible)}. Tant qu'elle n'est pas complète, toute l'épargne va ici.`;
+        } else texte = `Précaution : ${euroCourt(soldeLibre(etat, 'ldds'))} sur ${euroCourt(cible)}. Tant qu'elle n'est pas complète, toute l'épargne va ici.`;
       } else if (l.motif === 'lancer les 8 ans') texte = 'Ta précaution est complète. Ouvrir un contrat à frais bas maintenant fait démarrer le délai fiscal de 8 ans.';
       else if (l.motif === 'projets') texte = `Pour tes projets et vacances, objectif ${euroCourt(etat.regles.projets)}.`;
       else if (l.type === 'pea') texte = 'Ta précaution est complète : place au long terme, sur un ETF MSCI World éligible au PEA à frais bas. Sa valeur peut baisser fortement, rien n\'est garanti.';
@@ -269,7 +397,7 @@ const REGLES = [
     const montant = Math.floor(Math.min(loisirs, b.reste));
     if (montant < 5) return;
     // Le surplus suit les mêmes priorités, une fois le versement du mois pris en compte.
-    const plus = simuler({ ...etat, budget: { ...etat.budget, epargneVisee: etat.budget.epargneVisee + montant } }, params, { jour, mois: 1 })[0];
+    const plus = simuler({ ...etat, budget: { ...etat.budget, epargnesMois: { ...etat.budget.epargnesMois, [mois]: epargneDuMois(etat, mois) + montant } } }, params, { jour, mois: 1 })[0];
     const vers = plus.lignes.at(-1)?.type;
     if (!vers) return;
     return { id: `balayage-${mois}`, priorite: 3, titre: `Balaie ${euroCourt(montant)} de loisirs vers l'épargne`,
@@ -328,6 +456,8 @@ export function appliquer(etat, reco, jour, montant, id = `m${Date.now()}`) {
   const e = structuredClone(etat);
   e.recos[reco.id] = { statut: 'fait', date: jour };
   const { type, de, vers } = reco.action ?? {};
+  if (type === 'projet') return mouvementProjet(e, reco.action.projet, montant, jour, id);
+  if (type === 'epargneMois') { e.budget.epargnesMois = { ...e.budget.epargnesMois, [reco.action.mois]: montant }; return e; }
   if (!montant || !vers) return e;
   const crediter = (t, m) => {
     let c = e.comptes.find(x => x.type === t);
@@ -353,7 +483,7 @@ export function appliquer(etat, reco, jour, montant, id = `m${Date.now()}`) {
   return majPrecaution(e);
 }
 export function majPrecaution(e) {
-  if (e.regles.precaution > 0 && soldeDe(e, 'ldds') >= e.regles.precaution) e.regles.precautionAtteinte = true;
+  if (e.regles.precaution > 0 && soldeLibre(e, 'ldds') >= e.regles.precaution) e.regles.precautionAtteinte = true;
   return e;
 }
 
@@ -364,7 +494,58 @@ export function echeances(etat, params, jour) {
     { date: `${a}-09-01`, titre: 'Nouveau taux de prélèvement à la source' }, { date: `${a}-11-15`, titre: 'Simuler l\'impôt avant de décider du PER' });
   for (const c of etat.comptes) if (c.ouverture && TYPES[c.type].ansFiscaux)
     l.push({ date: anneesPlus(c.ouverture, TYPES[c.type].ansFiscaux), titre: `${c.nom} : ${TYPES[c.type].ansFiscaux} ans` });
+  for (const p of projetsDe(etat)) if (p.echeance) l.push({ date: `${p.echeance}-01`, titre: `Projet : ${p.nom}` });
   return l.filter(e => e.date >= jour).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// ---------- Repères du mois et suivi ----------
+/** Informations utiles pour placer l'argent, selon la date. */
+export function reperesDuMois(jour) {
+  const l = [Number(jour.slice(8)) <= 15
+    ? 'Sur les livrets, les intérêts se comptent par quinzaine : verse au plus tard le 15 pour qu\'ils courent dès le 16.'
+    : 'Sur les livrets, les intérêts se comptent par quinzaine : verse avant la fin du mois pour qu\'ils courent dès le 1er.'];
+  const parMois = {
+    '01': 'Les intérêts de l\'année passée ont été ajoutés à tes livrets : mets à jour tes soldes.',
+    '02': 'Le taux des livrets peut changer au 1er février : vérifie-le dans les Réglages.',
+    '04': 'La déclaration de revenus ouvre en général ce mois-ci : garde un œil sur ton revenu net imposable.',
+    '05': 'Déclaration de revenus : note ton revenu net imposable dans les Réglages, il sert aux conseils sur le PER.',
+    '07': 'Avant les vacances, retire du projet concerné plutôt que de la précaution.',
+    '08': 'Le taux des livrets peut changer au 1er août : vérifie-le dans les Réglages.',
+    '09': 'Ton avis d\'impôt est disponible : mets à jour ton revenu fiscal de référence, il décide du droit au LEP.',
+    '10': 'Si tu es propriétaire, la taxe foncière tombe en général ce mois-ci : prévois-la avant d\'épargner plus.',
+    '11': 'C\'est le moment de simuler ton impôt avant de décider d\'un versement sur un PER.',
+    '12': 'Un versement sur un PER doit être fait avant le 31 décembre pour compter cette année.',
+  };
+  const m = parMois[jour.slice(5, 7)];
+  return m ? [...l, m] : l;
+}
+/** Photo du mois, enregistrée à chaque changement pour tracer l'évolution. */
+export const photo = (etat, mois) => ({ revenu: revenuCourant(etat, mois), total: patrimoine(etat), projets: totalProjets(etat) });
+/** Revenus, dépenses saisies et versements des `nb` derniers mois. */
+export function suivi(etat, jour, nb) {
+  const fin = moisDe(jour);
+  return Array.from({ length: nb }, (_, i) => {
+    const mois = moisPlus(fin, i - nb + 1);
+    return { mois,
+      revenu: etat.revenus.salaires?.[mois] != null || mois === fin ? revenuCourant(etat, mois) : etat.historique?.[mois]?.revenu ?? 0,
+      depenses: somme(etat.depenses.filter(d => moisDe(d.date) === mois && d.libelle !== 'Balayage vers l\'épargne'), d => d.montant),
+      epargne: somme(etat.mouvements.filter(m => ['versement', 'balayage', 'projet'].includes(m.nature) && moisDe(m.date) === mois), m => m.montant) };
+  });
+}
+/** Patrimoine de chaque mois depuis la première photo ; un mois sans photo garde la valeur précédente. */
+export function evolution(etat, jour, nb) {
+  const fin = moisDe(jour), connus = Object.keys(etat.historique ?? {}).filter(m => m <= fin).sort();
+  if (!connus.length) return [];
+  const l = []; let v;
+  for (let m = connus[0]; m <= fin; m = moisPlus(m, 1)) { v = etat.historique[m] ?? v; l.push({ mois: m, total: v.total, projets: v.projets }); }
+  return l.slice(-nb);
+}
+/** Où est l'argent : comptes (hors projets) puis projets, du plus gros au plus petit. */
+export function repartitionPatrimoine(etat) {
+  const l = etat.comptes.map(c => ({ nom: c.nom, groupe: TYPES[c.type].groupe,
+    montant: arrondi(Math.max(0, c.solde - somme(projetsDe(etat).filter(p => p.compte === c.id), p => p.solde))) }));
+  for (const p of projetsDe(etat)) l.push({ nom: p.nom, groupe: 'projet', montant: p.solde });
+  return l.filter(x => x.montant > 0).sort((a, b) => b.montant - a.montant);
 }
 
 // ---------- Import CSV ----------

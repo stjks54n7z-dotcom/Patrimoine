@@ -6,12 +6,16 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 
 ## Ce qui a été fait
 - Au départ, une app iOS native était prévue. Choix final : une page web, car tout doit rester gratuit, sans compte Apple payant.
-- Moteur de calcul et de conseil, avec 48 tests réussis.
-- Cinq écrans : Accueil, Budget, Comptes, Plan, Projections. Plus les Réglages.
+- Moteur de calcul et de conseil, avec 67 tests réussis.
+- Six écrans : Accueil, Budget, Projets, Comptes, Plan, Graphiques (Suivi et Projections). Plus les Réglages.
+- Salaire et épargne saisis mois par mois ; un mois vide utilise le montant habituel.
+- Projets : cagnottes séparées, liées à un livret (déjà comprises dans son solde) ou « à part » (ajoutées au patrimoine). Leur argent ne compte ni dans la précaution, ni dans les projections.
+- Accueil personnalisable (blocs, ordre, couleur) et bloc « Où placer mon argent » du mois.
 - Import de relevés CSV, export et restauration d'une sauvegarde, ouverture hors connexion.
 
 ## Fichiers
 - `moteur.js` : calculs et règles, en fonctions pures, sans écran ni stockage
+- `graphiques.js` : courbes et colonnes en SVG, bulle au toucher
 - `app.js` : écrans et formulaires ; `style.css` : apparence ; `index.html` : page
 - `parametres.json` : taux, plafonds et barèmes, avec date d'effet, source et statut
 - `sw.js` : hors connexion ; `manifest.webmanifest` et icônes : installation
@@ -25,7 +29,9 @@ App web personnelle (budget, épargne, conseils), installée sur un iPhone depui
 5. Primes et 13e mois : mêmes priorités, hors du reste à vivre.
 6. Alertes : budget dépassé, dépenses trop rapides, épargne sous le plan 2 mois de suite.
 7. Loisirs non dépensés : proposés à l'épargne en fin de mois.
-8. Aucun rendement présenté comme garanti. Garder la mention « recommandations indicatives ».
+8. Projets : versement calculé d'après l'objectif et la date, retiré du reste à vivre, à côté du plan d'épargne. Support selon le délai, jamais la bourse pour un projet proche.
+9. Salaire différent de l'habitude : proposer d'adapter l'épargne du mois seulement.
+10. Aucun rendement présenté comme garanti. Garder la mention « recommandations indicatives ».
 
 ## À respecter
 - Gratuit, sans serveur. JavaScript simple, sans bibliothèque ni compilation.
