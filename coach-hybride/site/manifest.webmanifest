@@ -1,0 +1,12 @@
+{
+  "name": "Coach hybride", "short_name": "Coach hybride", "lang": "fr",
+  "description": "Suivi d'un programme force et course à pied sur 12 semaines.",
+  "id": "./", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait",
+  "background_color": "#f4bd16", "theme_color": "#f4bd16",
+  "icons": [
+    { "src": "icones/icone-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
