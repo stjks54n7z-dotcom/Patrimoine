@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Coach hybride</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#f4bd16">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Coach hybride">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<link rel="icon" type="image/png" href="icones/icone-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<svg class="cache" aria-hidden="true"><defs>
+<symbol id="i-semaine" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></symbol>
+<symbol id="i-seance" viewBox="0 0 24 24"><path d="M8 12h8M6 6v12M18 6v12M3 9v6M21 9v6"/></symbol>
+<symbol id="i-suivi" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M9 16v-4M14 16V8M19 16v-6"/></symbol>
+<symbol id="i-programme" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></symbol>
+<symbol id="i-reglages" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"/></symbol>
+<symbol id="i-coche" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-gauche" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="i-droite" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+</defs></svg>
+<main id="ecran" tabindex="-1"><p class="attente">Ouverture…</p></main>
+<div id="bas">
+<div id="maj" hidden><span>Mise à jour disponible</span><button class="bouton petit" id="maj-bouton">Mettre à jour</button></div>
+<div id="minuterie" hidden></div>
+<nav id="onglets" aria-label="Navigation principale"></nav>
+</div>
+<div id="avis" role="status" aria-live="polite"></div>
+<dialog id="fenetre" aria-labelledby="fenetre-titre"></dialog>
+</body>
+</html>
