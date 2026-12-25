@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+# Une sauvegarde personnelle ne doit jamais être publiée.
+coach-hybride-*.json
+export.xml
+exportation.xml
+*.zip
+*.csv

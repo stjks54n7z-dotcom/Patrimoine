@@ -76,6 +76,8 @@ input[type=date] { -webkit-appearance: none; appearance: none; text-align: left;
 input[type=file] { padding: 10px; border-style: dashed; }
 textarea { min-height: 96px; resize: vertical; }
 .grille2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .grille3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .grille2 > *, .grille3 > * { min-width: 0; }
+.item select { width: 104px; }
+.contenu p > a:not(.retour):not(.bouton) { display: inline-block; padding: 11px 0; margin: -11px 0; }
 .option { display: flex; align-items: center; gap: 12px; min-height: 48px; } .option input { width: 26px; height: 26px; min-height: 0; flex: none; accent-color: var(--b); }
 .erreur { color: var(--alerte); font-weight: 600; } .erreur:empty { display: none; }
 

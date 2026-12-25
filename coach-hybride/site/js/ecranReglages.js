@@ -15,6 +15,7 @@ export function rendre() {
     <section class="carte"><h2>Sauvegarde</h2><p>Dernière sauvegarde : ${d ? C.dateLongue(d) : 'aucune'}.</p><p class="doux petit-texte">Tes données sont seulement sur cet iPhone. Supprimer l'icône peut les effacer : garde une copie dans Fichiers ou iCloud Drive.</p>
       <button class="bouton" data-act="exporter">Exporter mes données</button>
       <div class="champ"><label for="fichier">Importer une sauvegarde</label><input type="file" id="fichier" accept=".json,application/json" data-change="importer"></div></section>
+    <section class="carte"><h2>Importer des séances</h2><a class="bouton secondaire" href="#import/hevy">Depuis Hevy</a><a class="bouton secondaire" href="#import/sante">Depuis Apple Santé</a></section>
     <section class="carte"><h2>Départ et allures</h2>
       <div class="champ"><label for="debut">Lundi de départ</label><input type="date" id="debut" value="${reprises[0].debut}" data-change="debut"></div>
       ${reprises.slice(1).map(x => html`<p class="petit-texte">Reprise à la semaine ${x.semaine} le ${C.dateLongue(x.debut)}</p>`)}
